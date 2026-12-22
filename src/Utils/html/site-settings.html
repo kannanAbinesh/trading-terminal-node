@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Site settings</title>
+
+    <!-- Import Lexend font from google fonts. -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+
+    <!-- Style. -->
+    <link rel="stylesheet" href="/utils/style/commonStyles.css">
+    <link rel="stylesheet" href="/utils/style/site-settings.css">
+</head>
+
+<body>
+    <div class="site-settings-page">
+        <main class="site-settings-container">
+
+            <!-- Logo and application name : shown in the side menu, on the login page and in the browser tab. -->
+            <section class="site-settings-card">
+                <div class="site-settings-card-head">
+                    <h2>Application</h2>
+                    <p>The logo and the name shown in the side menu, on the login page and in the browser tab.</p>
+                </div>
+
+                <div class="site-settings-body">
+                    <div class="site-settings-logo-row">
+                        <span class="site-settings-logo" id="site-settings-logo">
+                            <i class="fa-solid fa-chart-line"></i>
+                        </span>
+
+                        <div class="site-settings-logo-actions">
+                            <input type="file" id="site-settings-logo-file" accept=".png,.jpg,.jpeg,.webp" hidden>
+                            <button type="button" class="site-settings-secondary" id="site-settings-upload-btn">
+                                <i class="fa-solid fa-upload"></i>Upload logo
+                            </button>
+                            <button type="button" class="site-settings-danger" id="site-settings-remove-btn" hidden>
+                                <i class="fa-regular fa-trash-can"></i>Remove logo
+                            </button>
+                            <p>PNG, JPG or WEBP, up to 2 MB. A square picture looks best.</p>
+                        </div>
+                    </div>
+
+                    <div class="site-settings-fields">
+                        <div class="site-settings-field">
+                            <label for="applicationName">Application name</label>
+                            <input type="text" id="applicationName" maxlength="60" placeholder="Trading Terminal" autocomplete="off" />
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Trading ON / OFF : read by the live signal and by the EA. -->
+            <section class="site-settings-card">
+                <div class="site-settings-card-head">
+                    <h2>Live trading</h2>
+                    <p>Used by the live signal and by the MT5 EA, from the next candle.</p>
+                </div>
+
+                <div class="site-settings-body">
+                    <div class="site-settings-switch-row">
+                        <div>
+                            <b>Trading</b>
+                            <p>While OFF, no new trade is opened. An open trade is not touched (use Close trade on the Live Trade page to exit it).</p>
+                        </div>
+                        <button type="button" class="site-settings-switch" id="site-settings-trading-btn" role="switch" aria-checked="true">
+                            <i class="fa-solid fa-power-off"></i><span>Trading ON</span>
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- News rule : no trade around a news event. -->
+            <section class="site-settings-card">
+                <div class="site-settings-card-head">
+                    <h2>News</h2>
+                    <p>No trade is opened from the minutes before a United States news event until the minutes after it. Open trades are closed when the window starts.</p>
+                </div>
+
+                <div class="site-settings-body">
+                    <div class="site-settings-fields">
+                        <div class="site-settings-field">
+                            <label for="newsMinutesBefore">Stop trading before the news (minutes)</label>
+                            <input type="number" id="newsMinutesBefore" min="0" max="240" step="1" />
+                        </div>
+                        <div class="site-settings-field">
+                            <label for="newsMinutesAfter">Start trading again after the news (minutes)</label>
+                            <input type="number" id="newsMinutesAfter" min="0" max="240" step="1" />
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <div class="site-settings-btn-container">
+                <button type="button" class="site-settings-btn" id="site-settings-save-btn">Save</button>
+            </div>
+
+        </main>
+    </div>
+
+    <script src="/utils/js/toaster.js"></script> <!-- Toaster + apiFetch. -->
+    <script src="/utils/js/site-settings.js"></script> <!-- Script to handle the site settings of the route. -->
+
+</body>
+
+</html>

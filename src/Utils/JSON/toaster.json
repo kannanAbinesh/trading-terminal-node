@@ -1,0 +1,26 @@
+[
+    {
+        "type": "success",
+        "icon": "fa-circle-check",
+        "title": "success",
+        "ms": 3500
+    },
+    {
+        "type": "warning",
+        "icon": "fa-triangle-exclamation",
+        "title": "warning",
+        "ms": 5500
+    },
+    {
+        "type": "error",
+        "icon": "fa-circle-xmark",
+        "title": "error",
+        "ms": 6500
+    },
+    {
+        "type": "info",
+        "icon": "fa-circle-info",
+        "title": "info",
+        "ms": 4000
+    }
+]

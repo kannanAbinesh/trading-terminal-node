@@ -1,0 +1,16 @@
+{
+  "superTrend": {
+    "period": 10,
+    "multiplier": 3,
+    "timeframe": "1h"
+  },
+  "halfTrend": {
+    "amplitude": 2,
+    "timeframe": "15m"
+  },
+  "adx": {
+    "period": 14,
+    "threshold": 20,
+    "timeframe": "15m"
+  }
+}
