@@ -1,65 +1,35 @@
 //+------------------------------------------------------------------+
-//|  VSPL XAUUSD bot - SuperTrend + HalfTrend + ADX                  |
+//|  VSPL XAUUSD bot - strategy from the Trade Panel of the web app  |
 //|                                                                  |
-//|  The EA is a thin executor. On every NEW candle it sends the     |
-//|  last closed candles and its current position to the Node.js     |
-//|  server (POST /api/v1/trading/generateSignal). The server runs   |
-//|  the same code the backtester uses and answers with              |
-//|  target_position = BUY | SELL | FLAT. The EA then makes its      |
-//|  position equal to that target:                                  |
-//|     SuperTrend and HalfTrend agree (and ADX >= minimum) -> trade|
-//|     one of them changes -> close / do not trade                  |
+//|  The EA is a thin executor. The indicators are calculated by the |
+//|  Node.js server with the settings saved in Live Trade > Trade    |
+//|  Panel (SuperTrend, HalfTrend, ADX, +DI/-DI, Parabolic SAR,      |
+//|  MACD, EMA, SMA, VWAP), each on its own time frame.              |
 //|                                                                  |
-//|  v2.30 WEEKLY NEWS: OnTimer fires every InpNewsSendSeconds.      |
-//|  Each time the EA reads this week's MT5 economic calendar        |
-//|  (Mon-Sun, UTC) and POSTs it to /api/v1/news/week. The Node      |
-//|  controller writes it to a JSON file. No cron on the server.     |
+//|  - The server tells the EA the TRADE time frame and which other  |
+//|    time frames it needs (GET /api/v1/trading/botControl). The    |
+//|    time frame of the chart the EA is attached to does not matter.|
+//|  - When a candle of the trade time frame closes, the EA sends    |
+//|    the closed candles of those time frames and its position to   |
+//|    POST /api/v1/trading/generateSignal. The answer is            |
+//|    target_position = BUY | SELL | FLAT and the EA makes its      |
+//|    position equal to it.                                         |
+//|  - Settings changed in the app are used from the next candle     |
+//|    close.                                                        |
 //|                                                                  |
-//|  v2.40 LIVE CHART: every InpLiveSeconds (1) OnTimer POSTs the    |
-//|  forming + last closed candle, bid/ask and the open position to  |
-//|  /api/v1/trading/liveCandles. The server streams it to the       |
-//|  browser (live.html). History is sent at start and whenever the  |
-//|  server asks for it (need_history).                              |
+//|  Also sends : live candles, ticks, account, closed trades and    |
+//|  this week's MT5 economic calendar.                              |
 //|                                                                  |
-//|  v2.50 TICKS + TRADE HISTORY: every real tick is buffered in     |
-//|  OnTick and sent with the live push (Node saves it as CSV).      |
-//|  Closed trades of this EA (entry/exit time + price, P&L, reason) |
-//|  are POSTed every InpTradeSyncSeconds to /api/v1/trading/        |
-//|  liveTrades. The last sent time is kept in a GlobalVariable so   |
-//|  a restart never loses or duplicates a trade.                    |
-//|                                                                  |
-//|  v2.60 ACCOUNT : the live push also carries the account (login,  |
-//|  name, currency, balance, equity, margin). The web Dashboard     |
-//|  shows it and the floating trade widget uses the open position.  |
-//|                                                                  |
-//|  v2.70 NEWS STOP : from the "before" minutes until the "after"   |
-//|  minutes (Site Settings page of the app, 15 + 15 by default)     |
-//|  around a scheduled news event (the events this EA sends from    |
-//|  the MT5 calendar) the EA does not trade. Every InpControlCheckSeconds the  |
-//|  timer asks /api/v1/trading/newsStatus. While the answer is      |
-//|  blackout=true, every open trade of this EA is closed at once    |
-//|  (profit or loss, it does not matter). The signal API also       |
-//|  answers FLAT in that window, so nothing new is opened.          |
-//|                                                                  |
-//|  MANUAL CONTROLS (buttons on the Live Trade page of the app):    |
-//|   - Close trade : the EA sees a new closeRequestId in            |
-//|     /api/v1/trading/botControl and closes its open trade at once.|
-//|     Trading stays ON; the bot waits for a NEW trend.             |
-//|   - Trading ON/OFF : while OFF the EA opens no new trade.        |
-//|                                                                  |
-//|  v2.80 TIME FRAMES : every indicator (SuperTrend, HalfTrend,     |
-//|  ADX) can run on its own time frame (Strategy Values page), for  |
-//|  example HalfTrend on the chart time frame and SuperTrend on 1   |
-//|  hour. The server makes the bigger candles from the candles this |
-//|  EA sends, so InpCandles is now 5000 (enough for 4 hour and 1    |
-//|  day indicators). Nothing else changes in the EA.                |
+//|  NEWS STOP : in the window around a news event (minutes are set  |
+//|  in the Trade Panel) open trades are closed and none are opened. |
+//|  CLOSE TRADE : closes the open trade, then waits for a new       |
+//|  signal. TRADING OFF : no new trade is opened.                   |
 //|                                                                  |
 //|  IMPORTANT: WebRequest does NOT work in the MT5 Strategy Tester. |
 //|  Use the "Back Testing" page of the web app instead.             |
-//|  Works on any timeframe (the backtest shows which ones pay).     |
 //+------------------------------------------------------------------+
 #property copyright "VirtusScribe Solutions Pvt. Ltd."
-#property version   "2.80"
+#property version   "3.00"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -70,7 +40,7 @@ CPositionInfo pos;
 
 //--- INPUTS
 input string InpApiUrl    = "http://192.168.50.136:3000/api/v1/trading/generateSignal";
-input int    InpCandles   = 5000;       // Closed candles sent to the server (min 300; 5000 lets 4 hour / 1 day indicators settle)
+input int    InpCandles   = 1500;       // Closed candles sent per time frame (300 to 3000)
 input double InpLots      = 0.02;
 input int    InpMagic     = 20261022;
 input int    InpSlippage  = 50;         // Max deviation in points
@@ -83,13 +53,13 @@ input int    InpNewsSendSeconds   = 30;     // OnTimer sends this week's news ev
 input string InpNewsCurrencies    = "";     // Empty = ALL currencies. Or a comma list, e.g. "USD,EUR,BRL"
 input int    InpNewsMinImportance = 0;      // 0 = ALL events, 1 = low+, 2 = medium+, 3 = high only
 
-//--- NEWS STOP + MANUAL CONTROLS (the news minutes are set in the Site Settings page of the app)
+//--- NEWS STOP + MANUAL CONTROLS (the news minutes are set in the Trade Panel of the app)
 input int    InpControlCheckSeconds  = 3;      // Ask the server every N seconds : news stop, Close trade, Trading ON/OFF
 
 //--- LIVE CHART
 input bool   InpLiveEnabled = true;     // Push live candles to the server
 input int    InpLiveSeconds = 1;        // Push every N seconds
-input int    InpLiveHistory = 3000;     // Candles sent at start / when the server asks for history (the live chart lines of bigger time frames need them)
+input int    InpLiveHistory = 3000;     // Chart candles sent at start / when the server asks for history
 
 //--- TICKS + TRADE HISTORY
 input int    InpTradeSyncSeconds = 10;  // Send closed trades every N seconds
@@ -107,7 +77,12 @@ long     g_lastTickMsc = 0;
 datetime g_lastTradeSync = 0;           // Last trade sync (local time)
 datetime g_lastTradeErr  = 0;
 datetime g_lastTradeLog  = 0;           // Last time the trade scan printed a line
-datetime g_lastBar   = 0;   // Candle that was processed successfully
+datetime g_lastBar   = 0;   // Trade time frame candle that was processed successfully
+ENUM_TIMEFRAMES g_tradeTf = PERIOD_CURRENT; // Trade time frame saved in the app
+bool     g_haveStrategy  = false;// True once the app told the time frames
+string   g_signalNames   = "";   // "M15,H1" : time frames of the saved strategy
+string   g_liveNames     = "";   // Time frames the live push keeps up to date (saved + looked at in the panel)
+string   g_needSeries    = "";   // Time frames whose full history the server asked for
 uint     g_lastTryMs = 0;   // Tick count of the last failed call
 bool     g_needHistory = true;   // Send full history with the next live push
 datetime g_lastLive    = 0;      // Last live push (local time)
@@ -119,43 +94,87 @@ bool     g_tradingEnabled = true;// Trading ON / OFF switch of the app (OFF = no
 long     g_lastCloseRequestId = -1; // Last "Close trade" request seen (-1 = not read yet)
 
 //====================================================================
-//  Build the JSON payload: CLOSED candles only, oldest first.
+//  Time frames and candles
 //====================================================================
-string BuildPayload(const string positionName)
+bool TfFromName(const string name, ENUM_TIMEFRAMES &tf)
+{
+   string names[] = {"M1","M2","M3","M4","M5","M6","M10","M12","M15","M20","M30","H1","H2","H3","H4","H6","H8","H12","D1","W1","MN1"};
+   ENUM_TIMEFRAMES values[] = {PERIOD_M1,PERIOD_M2,PERIOD_M3,PERIOD_M4,PERIOD_M5,PERIOD_M6,PERIOD_M10,PERIOD_M12,PERIOD_M15,PERIOD_M20,PERIOD_M30,
+                               PERIOD_H1,PERIOD_H2,PERIOD_H3,PERIOD_H4,PERIOD_H6,PERIOD_H8,PERIOD_H12,PERIOD_D1,PERIOD_W1,PERIOD_MN1};
+   for(int i = 0; i < ArraySize(names); i++)
+      if(names[i] == name) { tf = values[i]; return true; }
+   return false;
+}
+
+string TfName(const ENUM_TIMEFRAMES tf)
+{
+   string name = EnumToString(tf);
+   StringReplace(name, "PERIOD_", "");
+   return name;
+}
+
+bool NameInList(const string list, const string name)
+{
+   return StringFind("," + list + ",", "," + name + ",") != -1;
+}
+
+// "[{candle},...]" oldest first. shiftStart 0 includes the forming candle, 1 starts at the last closed one.
+// timeShift is subtracted from the candle time. Returns "" while MT5 has not loaded the data yet.
+string CandlesJson(const ENUM_TIMEFRAMES tf, const int shiftStart, const int count, const long timeShift)
 {
    MqlRates rates[];
    ArraySetAsSeries(rates, false);                       // index 0 = oldest
-   int copied = CopyRates(_Symbol, _Period, 1, InpCandles, rates);   // start at shift 1 = last CLOSED candle
-   if(copied < 300)
-   {
-      PrintFormat("[DATA] Only %d candles available, need at least 300. Scroll the chart back to load history.", copied);
-      return "";
-   }
+   ResetLastError();
+   int copied = CopyRates(_Symbol, tf, shiftStart, count, rates);   // also asks MT5 to load the history
+   if(copied <= 0 || !SeriesInfoInteger(_Symbol, tf, SERIES_SYNCHRONIZED)) return "";
 
-   string tf = EnumToString(_Period);
-   StringReplace(tf, "PERIOD_", "");
-
-   string json = "{";
-   json += "\"symbol\":\"" + _Symbol + "\",";
-   json += "\"timeframe\":\"" + tf + "\",";
-   json += "\"position\":\"" + positionName + "\",";
-   json += "\"candles\":[";
-
+   string json = "[";
    for(int i = 0; i < copied; i++)
    {
-      json += "{";
-      json += "\"time\":"   + IntegerToString((long)rates[i].time) + ",";
-      json += "\"open\":"   + DoubleToString(rates[i].open,  _Digits) + ",";
-      json += "\"high\":"   + DoubleToString(rates[i].high,  _Digits) + ",";
-      json += "\"low\":"    + DoubleToString(rates[i].low,   _Digits) + ",";
-      json += "\"close\":"  + DoubleToString(rates[i].close, _Digits) + ",";
-      json += "\"volume\":" + IntegerToString((long)rates[i].tick_volume);
-      json += "}";
-      if(i < copied - 1) json += ",";
+      if(i > 0) StringAdd(json, ",");
+      StringAdd(json, "{\"time\":"   + IntegerToString((long)rates[i].time - timeShift)
+                    + ",\"open\":"   + DoubleToString(rates[i].open,  _Digits)
+                    + ",\"high\":"   + DoubleToString(rates[i].high,  _Digits)
+                    + ",\"low\":"    + DoubleToString(rates[i].low,   _Digits)
+                    + ",\"close\":"  + DoubleToString(rates[i].close, _Digits)
+                    + ",\"volume\":" + IntegerToString((long)rates[i].tick_volume) + "}");
    }
-
-   json += "]}";
+   StringAdd(json, "]");
    return json;
+}
+
+int SeriesCount()
+{
+   return (int)MathMax(300, MathMin(3000, InpCandles));
+}
+
+//====================================================================
+//  Signal request : CLOSED candles of every time frame of the strategy.
+//  Candle times are server (broker) time.
+//====================================================================
+string BuildPayload(const string positionName)
+{
+   string names[];
+   int total = StringSplit(g_signalNames, ',', names);
+   string series = "";
+
+   for(int i = 0; i < total; i++)
+   {
+      ENUM_TIMEFRAMES tf;
+      if(!TfFromName(names[i], tf)) continue;
+      string candles = CandlesJson(tf, 1, SeriesCount(), 0);   // shift 1 = last CLOSED candle
+      if(candles == "")
+      {
+         PrintFormat("[DATA] %s candles are not loaded yet. Trying again.", names[i]);
+         return "";
+      }
+      if(series != "") StringAdd(series, ",");
+      StringAdd(series, "\"" + names[i] + "\":" + candles);
+   }
+   if(series == "") return "";
+
+   return "{\"symbol\":\"" + _Symbol + "\",\"tradeTimeframe\":\"" + TfName(g_tradeTf)
+        + "\",\"position\":\"" + positionName + "\",\"series\":{" + series + "}}";
 }
 
 //====================================================================
@@ -287,7 +306,7 @@ void OpenBuy()
 {
    double lots = NormalizeLots(InpLots);
    double ask  = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
-   if(trade.Buy(lots, _Symbol, ask, 0, 0, "ST+HT BUY"))
+   if(trade.Buy(lots, _Symbol, ask, 0, 0, "VSPL BUY"))
       PrintFormat("[BUY] price=%s lots=%.2f", DoubleToString(ask, _Digits), lots);
    else
       PrintFormat("[BUY FAIL] err=%d %s", GetLastError(), trade.ResultRetcodeDescription());
@@ -297,7 +316,7 @@ void OpenSell()
 {
    double lots = NormalizeLots(InpLots);
    double bid  = SymbolInfoDouble(_Symbol, SYMBOL_BID);
-   if(trade.Sell(lots, _Symbol, bid, 0, 0, "ST+HT SELL"))
+   if(trade.Sell(lots, _Symbol, bid, 0, 0, "VSPL SELL"))
       PrintFormat("[SELL] price=%s lots=%.2f", DoubleToString(bid, _Digits), lots);
    else
       PrintFormat("[SELL FAIL] err=%d %s", GetLastError(), trade.ResultRetcodeDescription());
@@ -717,10 +736,29 @@ void SendLive()
    payload += "\"position\":"    + PositionJson(off)                                    + ",";
    payload += "\"account\":"     + AccountJson()                                        + ",";
    payload += "\"candles\":["    + candles                                              + "],";
-   payload += "\"ticks\":["      + ticks                                                + "]}";
+   payload += "\"ticks\":["      + ticks                                                + "],";
+
+   //--- candles of the indicator time frames : full history when asked, else the newest 3
+   string series = "", full = "";
+   string names[];
+   int total = StringSplit(g_liveNames, ',', names);
+   for(int i = 0; i < total; i++)
+   {
+      ENUM_TIMEFRAMES seriesTf;
+      if(!TfFromName(names[i], seriesTf)) continue;
+      bool wantsAll = NameInList(g_needSeries, names[i]);
+      string list = CandlesJson(seriesTf, 0, wantsAll ? SeriesCount() + 1 : 3, 0);   // server time
+      if(list == "") continue;                                                      // not loaded yet : sent later
+      if(series != "") StringAdd(series, ",");
+      StringAdd(series, "\"" + names[i] + "\":" + list);
+      if(wantsAll) full += (full == "" ? "" : ",") + names[i];
+   }
+   payload += "\"utcOffset\":"   + IntegerToString(off)                                  + ",";
+   payload += "\"series\":{"     + series                                               + "},";
+   payload += "\"full\":\""      + full                                                 + "\"}";
 
    string body;
-   int code = HttpPostJson(InpNewsBaseUrl + "/api/v1/trading/liveCandles", payload, body, false, 2000);
+   int code = HttpPostJson(InpNewsBaseUrl + "/api/v1/trading/liveCandles", payload, body, false, (full != "" || g_needHistory) ? 15000 : 2000);
    if(code != 200)
    {
       if(TimeLocal() - g_lastLiveErr >= 30)   // do not flood the log
@@ -729,10 +767,13 @@ void SendLive()
          PrintFormat("[LIVE] Push failed. HTTP %d %s (Error=%d)", code, body, GetLastError());
       }
       g_needHistory = true;   // after an outage the server needs the history again
+      g_needSeries  = g_liveNames;
       return;
    }
    DropTicks(sendTicks);   // the server saved them
    g_needHistory = ParseBool(body, "need_history");
+   g_liveNames   = ParseString(body, "timeframes");
+   g_needSeries  = ParseString(body, "need_series");
 }
 
 //====================================================================
@@ -750,7 +791,7 @@ int OnInit()
    
    EventSetTimer(1);   // OnTimer() runs every second (live push + news schedule are counted inside)
 
-   Print("=== VSPL XAUUSD bot v2.80 started ===");
+   Print("=== VSPL XAUUSD bot v3.00 started ===");
    PrintFormat("    News     : %s (every %d s, currencies=%s, min importance=%d)",
                InpNewsBaseUrl, InpNewsSendSeconds, StringLen(InpNewsCurrencies) > 0 ? InpNewsCurrencies : "ALL", InpNewsMinImportance);
    PrintFormat("    Controls : news stop + app buttons checked every %d s (news: trades closed 15 minutes before to 15 minutes after an event)", InpControlCheckSeconds);
@@ -758,7 +799,8 @@ int OnInit()
                InpLiveEnabled ? "ON" : "OFF", InpLiveSeconds, InpLiveHistory);
    PrintFormat("    Trades   : sync every %d s (first run: last %d days)", InpTradeSyncSeconds, InpTradeSyncDays);
    PrintFormat("    Endpoint : %s", InpApiUrl);
-   PrintFormat("    Chart    : %s %s | Candles: %d | Lots: %.2f | Magic: %d", _Symbol, EnumToString(_Period), InpCandles, InpLots, InpMagic);
+   PrintFormat("    Symbol   : %s | Candles per time frame: %d | Lots: %.2f | Magic: %d", _Symbol, SeriesCount(), InpLots, InpMagic);
+   CheckManualControls();   // reads the trade time frame before the first tick
    SendThisWeekNews();   // first send now, then every InpNewsSendSeconds from OnTimer
    g_lastNews = TimeLocal();
 
@@ -808,6 +850,21 @@ void CheckManualControls()
    string body;
    int code = HttpGet(InpNewsBaseUrl + "/api/v1/trading/botControl", body);
    if(code != 200) return;   // server not reachable : keep the last known state
+
+   //--- time frames of the saved strategy
+   ENUM_TIMEFRAMES tradeTf;
+   string tradeName = ParseString(body, "tradeTimeframe");
+   string names     = ParseString(body, "signalTimeframes");
+   if(TfFromName(tradeName, tradeTf))
+   {
+      if(!g_haveStrategy || tradeTf != g_tradeTf || names != g_signalNames)
+         PrintFormat("[STRATEGY] Trade time frame %s, candles used: %s", tradeName, names);
+      // a changed trade time frame is used from its next candle close
+      if(g_haveStrategy && tradeTf != g_tradeTf) g_lastBar = iTime(_Symbol, tradeTf, 0);
+      g_tradeTf      = tradeTf;
+      g_signalNames  = names;
+      g_haveStrategy = true;
+   }
 
    //--- Trading ON / OFF
    bool enabled = ParseBool(body, "tradingEnabled");
@@ -871,12 +928,18 @@ void OnTick()
    //--- every real tick goes into the buffer (sent with the live push)
    if(InpLiveEnabled) CaptureTick();
 
-   //--- one decision per candle (set only after a successful reply, so a failed call is retried)
-   datetime barTime = iTime(_Symbol, _Period, 0);
-   if(barTime == g_lastBar) return;
+   //--- one decision per candle of the trade time frame (set only after a successful reply, so a failed call is retried)
+   if(!g_haveStrategy) return;                       // the app was not reached yet
+   datetime barTime = iTime(_Symbol, g_tradeTf, 0);
+   if(barTime == 0 || barTime == g_lastBar) return;
 
    //--- back off after a failed call
    if(g_lastTryMs != 0 && (GetTickCount() - g_lastTryMs) < (uint)(InpRetrySecs * 1000)) return;
+
+   //--- the settings may have been saved a moment ago
+   ENUM_TIMEFRAMES usedTf = g_tradeTf;
+   CheckManualControls();
+   if(g_tradeTf != usedTf) return;
 
    string current = CurrentPositionName();
    if(current == "BOTH") { CloseAll(); current = CurrentPositionName(); }
@@ -888,12 +951,13 @@ void OnTick()
    if(response == "") { g_lastTryMs = GetTickCount(); return; }
    g_lastTryMs = 0;
 
+   // the trade time frame was changed while asking : do not use this answer
+   if(ParseString(response, "trade_timeframe") != TfName(g_tradeTf)) { g_lastTryMs = GetTickCount(); return; }
+
    //--- read the answer
    string target   = ParseString(response, "target_position");   // BUY | SELL | FLAT
    string reason   = ParseString(response, "reason");
-   bool   stBull   = ParseBool(response, "st_bull");
-   bool   htBull   = ParseBool(response, "ht_bull");
-   string adxValue = ParseNumber(response, "adx");
+   string summary  = ParseString(response, "summary");
 
    if(target != "BUY" && target != "SELL" && target != "FLAT")
    {
@@ -908,8 +972,7 @@ void OnTick()
    //--- safety : never open a trade inside the news window, even if the reply is older than the news check
    if(g_newsBlackout && target != "FLAT") { target = "FLAT"; reason = "news_blackout"; }
 
-   PrintFormat("[SIGNAL] ST=%s | HT=%s | ADX=%s | position=%s -> target=%s (%s)",
-               stBull ? "BULL" : "BEAR", htBull ? "BULL" : "BEAR", adxValue, current, target, reason);
+   PrintFormat("[SIGNAL] %s %s | position=%s -> target=%s (%s)", TfName(g_tradeTf), summary, current, target, reason);
 
    //--- make the position equal to the target
    string wanted = (target == "FLAT") ? "NONE" : target;

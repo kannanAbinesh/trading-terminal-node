@@ -25,7 +25,6 @@
 
     const defaultMessages = {
         runBackTest: "Back test finished",
-        strategyValues: "Strategy values saved",
         startTrading: "Trading started",
         stopTrading: "Trading stopped"
     };

@@ -10,13 +10,12 @@ const YAML = require('yamljs');
 const { port, environment, jwt_token } = require('./config');
 const { verifyToken } = require('./src/MiddleWares/verifyToken');
 const { errorHandler } = require('./src/MiddleWares/errorHandler');
-const { UTILS, UPLOADS, SITE_SETTINGS_IMAGES } = require('./src/helpers/paths');
+const { UTILS, UPLOADS } = require('./src/helpers/paths');
 const authRoutes = require('./src/Routes/authRoutes');
 const pageRoutes = require('./src/Routes/pageRoutes');
-const siteSettingsRoutes = require('./src/Routes/siteSettingsRoutes');
 const botRoutes = require('./src/Routes/botRoutes');
 const liveTradeRoutes = require('./src/Routes/liveTradeRoutes');
-const strategyValuesRoutes = require('./src/Routes/strategyValuesRoutes');
+const strategyRoutes = require('./src/Routes/strategyRoutes');
 const backTestRoutes = require('./src/Routes/backTestRoutes');
 const newsRoutes = require('./src/Routes/newsRoutes');
 
@@ -40,17 +39,15 @@ app.get('/utils/JSON/:fileName', (req, res) => {
     return res.sendFile(path.join(UTILS, 'JSON', req.params.fileName));
 });
 
-/* The logo (shown on the login page too), then the other uploads (datasets, back tests, live CSV files : login needed). */
-app.use('/uploads/siteSettings', express.static(SITE_SETTINGS_IMAGES));
+/* The uploads (datasets, back tests, live CSV files) : login needed. */
 app.use('/uploads', verifyToken, express.static(UPLOADS));
 if (environment === 'DEVELOPMENT') app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerDocument));   /* API docs : http://localhost:3000/api-docs */
 
 /* Routes middlewares. */
 app.use('/api/v1/auth/', verifyToken, authRoutes);
-app.use('/api/v1/siteSettings/', verifyToken, siteSettingsRoutes);
 app.use('/api/v1/trading/', verifyToken, botRoutes);
 app.use('/api/v1/trading/', verifyToken, liveTradeRoutes);
-app.use('/api/v1/trading/', verifyToken, strategyValuesRoutes);
+app.use('/api/v1/trading/', verifyToken, strategyRoutes);
 app.use('/api/v1/trading/', verifyToken, backTestRoutes);
 app.use('/api/v1/trading/', verifyToken, newsRoutes);
 app.use('', verifyToken, pageRoutes);

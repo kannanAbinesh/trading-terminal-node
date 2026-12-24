@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <link rel="stylesheet" href="/utils/style/commonStyles.css">
     <link rel="stylesheet" href="/utils/style/live-trade.css">
+    <link rel="stylesheet" href="/utils/style/strategy-panel.css">
 </head>
 <body>
     <main class="live-trade-page">
@@ -20,82 +21,10 @@
             <div class="live-trade-topbar">
                 <div class="live-trade-legend" id="liveLegend"></div>
 
-                <!-- Opens the Trade Panel (trade controls and indicator lines). -->
-                <button type="button" class="live-trade-indicators-button" id="indicatorsButton">
+                <!-- Opens the Trade Panel (trade controls and strategy). -->
+                <button type="button" class="live-trade-indicators-button" id="panelButton">
                     <i class="fa-solid fa-sliders"></i>Trade Panel
                 </button>
-            </div>
-
-            <!-- Trade Panel : trade controls on top, then the SuperTrend / HalfTrend lines. -->
-            <div class="live-trade-popup" id="indicatorsPopup" hidden>
-                <div class="live-trade-popup-head">
-                    <b>Trade Panel</b>
-                    <button type="button" class="live-trade-popup-close" id="indicatorsClose" aria-label="Close">&times;</button>
-                </div>
-
-                <!-- Trade controls : shown only to the developer login (live-trade-controls.js). -->
-                <div class="live-trade-popup-group" id="tradeControls" hidden>
-                    <p class="live-trade-popup-title">Trade controls</p>
-
-                    <div class="live-trade-popup-control">
-                        <button type="button" class="live-trade-switch-button" id="tradingSwitchButton">
-                            <i class="fa-solid fa-power-off"></i><span>Trading ON</span>
-                        </button>
-                        <p>While OFF, no new trade is opened. An open trade is not touched.</p>
-                    </div>
-
-                    <div class="live-trade-popup-control">
-                        <button type="button" class="live-trade-close-button" id="closeTradeButton">
-                            <i class="fa-solid fa-circle-xmark"></i><span>Close trade</span>
-                        </button>
-                        <p>Exits the open trade now. Trading stays ON, the bot waits for a new trend.</p>
-                    </div>
-                </div>
-
-                <!-- Indicator lines. -->
-                <div class="live-trade-popup-group">
-                    <p class="live-trade-popup-title">Indicator lines</p>
-                    <label class="live-trade-popup-switch">
-                        <input type="checkbox" id="superTrendEnabled">
-                        <span><b class="live-trade-key live-trade-key-supertrend"></b>SuperTrend</span>
-                    </label>
-                    <div class="live-trade-popup-fields">
-                        <label>ATR period
-                            <input type="number" id="superTrendPeriod" min="2" max="200" step="1">
-                        </label>
-                        <label>Multiplier
-                            <input type="number" id="superTrendMultiplier" min="0.1" max="20" step="0.1">
-                        </label>
-                    </div>
-                    <div class="live-trade-popup-fields">
-                        <label>Time frame
-                            <select id="superTrendTimeframe"></select>
-                        </label>
-                    </div>
-                </div>
-
-                <div class="live-trade-popup-group">
-                    <label class="live-trade-popup-switch">
-                        <input type="checkbox" id="halfTrendEnabled">
-                        <span><b class="live-trade-key live-trade-key-halftrend"></b>HalfTrend</span>
-                    </label>
-                    <div class="live-trade-popup-fields">
-                        <label>Amplitude
-                            <input type="number" id="halfTrendAmplitude" min="1" max="50" step="1">
-                        </label>
-                        <label>Time frame
-                            <select id="halfTrendTimeframe"></select>
-                        </label>
-                    </div>
-                </div>
-
-                <p class="live-trade-popup-hint">An empty field (or "Saved") uses the saved Strategy Value, the one live trading uses. Each line can run on its own time frame.</p>
-                <p class="live-trade-popup-status" id="indicatorsStatus"></p>
-
-                <div class="live-trade-popup-buttons">
-                    <button type="button" class="live-trade-popup-reset" id="indicatorsReset">Use Strategy Values</button>
-                    <button type="button" class="live-trade-popup-apply" id="indicatorsApply">Apply</button>
-                </div>
             </div>
 
             <!-- Chart area. -->
@@ -118,15 +47,58 @@
 
     </main>
 
+    <!-- TRADE PANEL : a popup with the trade controls and the strategy live trading uses. -->
+    <div class="live-trade-modal" id="tradePanel" hidden>
+        <div class="live-trade-modal-box" role="dialog" aria-modal="true" aria-label="Trade Panel">
+            <header class="live-trade-modal-head">
+                <h2>Trade Panel <small>Live trading</small></h2>
+                <button type="button" class="live-trade-modal-close" id="panelClose" aria-label="Close">&times;</button>
+            </header>
+
+            <div class="live-trade-modal-body">
+
+                <!-- Shown only to the developer login (live-trade-controls.js). -->
+                <section class="live-trade-controls" id="tradeControls" hidden>
+                    <div class="live-trade-control">
+                        <button type="button" class="live-trade-switch-button" id="tradingSwitchButton">
+                            <i class="fa-solid fa-power-off"></i><span>Trading ON</span>
+                        </button>
+                        <p>While OFF, no new trade is opened. An open trade is not touched.</p>
+                    </div>
+                    <div class="live-trade-control">
+                        <button type="button" class="live-trade-close-button" id="closeTradeButton">
+                            <i class="fa-solid fa-circle-xmark"></i><span>Close trade</span>
+                        </button>
+                        <p>Exits the open trade now. The bot waits until the signal changes.</p>
+                    </div>
+                    <div class="live-trade-control live-trade-news-minutes">
+                        <label>News stop: minutes before<input type="number" id="newsBefore" min="0" max="240" step="1"></label>
+                        <label>minutes after<input type="number" id="newsAfter" min="0" max="240" step="1"></label>
+                        <button type="button" id="newsSaveButton">Save</button>
+                    </div>
+                </section>
+
+                <div class="live-trade-signal" id="panelSignal">Loading...</div>
+                <div id="strategyPanel"></div>
+            </div>
+
+            <footer class="live-trade-modal-foot">
+                <span class="live-trade-modal-status" id="panelStatus"></span>
+                <button type="button" class="live-trade-popup-reset" id="panelReset">Discard changes</button>
+                <button type="button" class="live-trade-popup-apply" id="panelSave">Save and use in live trading</button>
+            </footer>
+        </div>
+    </div>
+
     <script src="/utils/thirdParty/lightweight-charts.js"></script> <!-- Chart library (TradingView Lightweight Charts, local copy). -->
     <script src="/utils/js/toaster.js"></script> <!-- Toaster + apiFetch. -->
     <script src="/utils/js/cookies.js"></script> <!-- Cookie helper : the Trade Panel values. -->
-    <script src="/utils/js/timeframes.js"></script> <!-- Time frame names (15 minutes, 1 hour ...). -->
-    <script src="/utils/js/indicator-lines.js"></script> <!-- SuperTrend / HalfTrend lines. -->
+    <script src="/utils/js/indicator-lines.js"></script> <!-- Indicator lines on the chart. -->
+    <script src="/utils/js/strategy-panel.js"></script> <!-- The strategy form. -->
     <script src="/utils/js/live-trade.js"></script> <!-- Live chart, open position and previous trades. -->
     <script src="/utils/js/live-trade-controls.js"></script> <!-- Close trade + Trading ON / OFF. -->
     <script src="/utils/js/live-trade-news-markers.js"></script> <!-- News circles on the chart. -->
-    <script src="/utils/js/live-trade-indicators.js"></script> <!-- Trade Panel : indicator lines. -->
+    <script src="/utils/js/live-trade-panel.js"></script> <!-- Trade Panel : strategy, signal and chart lines. -->
 </body>
 
 </html>

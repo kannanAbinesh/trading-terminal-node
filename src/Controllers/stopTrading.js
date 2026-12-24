@@ -1,5 +1,5 @@
 /* Helpers. */
-const { setTradingEnabled } = require('../helpers/siteSettings');
+const { setTradingEnabled } = require('../helpers/botState');
 
 module.exports = {
     /* POST /api/v1/trading/stopTrading (developer only) : trading is OFF. No NEW trade is opened; an open trade follows the trend rule (use Close trade to exit it). */

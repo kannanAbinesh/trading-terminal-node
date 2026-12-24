@@ -1,6 +1,6 @@
 /* Every folder and file the server reads or writes.
    The browser files (pages, styles, scripts, JSON) live in src/Utils. Everything that grows while the bot runs
-   (datasets, back tests, live data, news, the logo) lives in the /uploads folder. */
+   (datasets, back tests, live data, news) lives in the /uploads folder. */
 const path = require('path');
 
 const UPLOADS = path.join(__dirname, '..', '..', 'uploads');
@@ -15,11 +15,11 @@ module.exports = {
 
     /* The JSON files in src/Utils/JSON. */
     USER_DETAILS_FILE: path.join(JSON_FOLDER, 'userDetails.json'),
-    SITE_SETTINGS_FILE: path.join(JSON_FOLDER, 'siteSettings.json'),
-    STRATEGY_VALUES_FILE: path.join(JSON_FOLDER, 'strategyValues.json'),
+    LIVE_STRATEGY_FILE: path.join(JSON_FOLDER, 'liveStrategy.json'),
+    BACK_TEST_STRATEGY_FILE: path.join(JSON_FOLDER, 'backTestStrategy.json'),
+    BOT_STATE_FILE: path.join(JSON_FOLDER, 'botState.json'),
 
     /* The folders in /uploads. */
-    SITE_SETTINGS_IMAGES: path.join(UPLOADS, 'siteSettings'),
     DATASETS: path.join(UPLOADS, 'datasets'),
     BACK_TEST_RUNS: path.join(UPLOADS, 'backTesting'),
     LIVE_CANDLES: path.join(UPLOADS, 'liveData', 'candles'),

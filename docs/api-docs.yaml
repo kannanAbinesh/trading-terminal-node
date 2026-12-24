@@ -7,7 +7,7 @@ info:
     Signal API used by the MetaTrader 5 EA and the backtest API used by the dashboard.
     Rule: SuperTrend and HalfTrend point the same way -> trade in that direction.
     One of them changes -> close / do not trade. ADX must be >= the minimum to OPEN a new trade.
-    News: from the "before" minutes until the "after" minutes (Site Settings page, 15 + 15 by default) around a scheduled United States news event, no trade is open and every open trade is closed.
+    News: from the "before" minutes until the "after" minutes (Trade Panel, 15 + 15 by default) around a scheduled United States news event, no trade is open and every open trade is closed.
     Time frames: every indicator (SuperTrend, HalfTrend, ADX) runs on its own time frame, for example HalfTrend on 15 minutes and SuperTrend on 1 hour. The time frames are named like the CSV files (XAU_15m_data.csv = 15 minutes).
 
 servers:
@@ -38,92 +38,21 @@ paths:
       responses:
         "200": { description: "{ user: { id, name, email, role } }" }
 
-  /siteSettings/getSiteSettings:
-    get:
-      summary: Application name, logo, Trading ON/OFF and the news minutes. No login needed (the login page shows the name and the logo).
-      responses:
-        "200": { description: "{ siteSettings: { applicationName, logo, logoUrl, tradingEnabled, newsMinutesBefore, newsMinutesAfter, ... } }" }
-
-  /siteSettings/manageSiteSettings:
-    post:
-      summary: Save the site settings (developer only)
-      requestBody:
-        required: true
-        content:
-          application/json:
-            example: { siteSettingsData: { applicationName: Trading Terminal, tradingEnabled: true, newsMinutesBefore: 15, newsMinutesAfter: 15 } }
-      responses:
-        "200": { description: Saved. The live signal and the EA use the values from the next candle }
-        "400": { description: A value is not valid }
-        "403": { description: Only the developer login can do this }
-
-  /siteSettings/uploadSiteSettingsImages:
-    post:
-      summary: Upload the logo (developer only, multipart form, the image is in the field "file")
-      responses:
-        "200": { description: Logo saved }
-        "400": { description: Not an image (png, jpg, jpeg, webp, up to 2 MB) }
-        "403": { description: Only the developer login can do this }
-
-  /siteSettings/deleteSiteSettingsImage:
-    delete:
-      summary: Remove the logo (developer only)
-      responses:
-        "200": { description: Logo removed }
-        "403": { description: Only the developer login can do this }
-
-  /trading/timeframes:
-    get:
-      summary: The time frames an indicator can run on, named like the CSV files in uploads/datasets
-      responses:
-        "200": { description: "{ timeframes: [{ id, label, seconds, usableLive }], liveTimeframe }" }
-
   /trading/generateSignal:
     post:
-      summary: Signal for the last closed candle
-      description: Send CLOSED candles (oldest first recommended, at least 300, 5000 advised so the bigger indicator time frames have enough candles) and the current position. The reply says which position the EA must hold.
+      summary: Signal when a candle of the trade time frame closes (called by MT5, no login cookie)
+      description: Send the CLOSED candles of every time frame listed by botControl.signalTimeframes (server time, oldest first).
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [candles]
-              properties:
-                symbol: { type: string, example: XAUUSD }
-                timeframe: { type: string, example: M15 }
-                position: { type: string, enum: [BUY, SELL, NONE], example: NONE }
-                strategy:
-                  type: object
-                  description: Optional parameter overrides (superTrend, halfTrend, adx).
-                candles:
-                  type: array
-                  items:
-                    type: object
-                    properties:
-                      time: { type: integer, description: Unix seconds }
-                      open: { type: number }
-                      high: { type: number }
-                      low: { type: number }
-                      close: { type: number }
-                      volume: { type: number }
+            example:
+              symbol: XAUUSD
+              position: NONE
+              series: { M15: [{ time: 1762690500, open: 4009, high: 4011, low: 4008, close: 4010, volume: 120 }] }
       responses:
-        "200":
-          description: Indicator state and target position
-          content:
-            application/json:
-              example:
-                status: 200
-                st_bull: false
-                ht_bull: false
-                adx: 32.44
-                adx_ok: true
-                trading_enabled: true
-                current_position: FLAT
-                target_position: SELL
-                reason: entry
-        "400":
-          description: Invalid or insufficient candles
+        "200": { description: "{ trade_timeframe, candle_time, summary, current_position, target_position: BUY|SELL|FLAT, reason }" }
+        "400": { description: Candles missing or invalid }
 
   /trading/startTrading:
     post:
@@ -155,9 +84,23 @@ paths:
               account: { login: "123456", name: Demo, server: Broker-Demo, currency: USD, leverage: 500, balance: 10000.0, equity: 10004.3, margin: 20.5, free_margin: 9983.8 }
               candles: [{ time: 1762690500, open: 4009, high: 4011, low: 4008, close: 4010, volume: 120 }]
               ticks: [{ t: 1762690512345, b: 4010.25, a: 4010.55 }]
+              utcOffset: 7200
+              series: { H1: [{ time: 1762689600, open: 4000, high: 4012, low: 3998, close: 4010, volume: 900 }] }
+              full: ""
       responses:
-        "200": { description: "OK. need_history = true asks the EA to send the candle history again" }
+        "200": { description: "need_history, timeframes (to keep sending), need_series (send their full history)" }
         "400": { description: Invalid body }
+
+  /trading/botSettings:
+    post:
+      summary: News minutes before / after (developer only)
+      requestBody:
+        content:
+          application/json:
+            example: { newsMinutesBefore: 15, newsMinutesAfter: 15 }
+      responses:
+        "200": { description: Saved }
+        "403": { description: Not the developer login }
 
   /trading/liveTrades:
     post:
@@ -182,7 +125,7 @@ paths:
 
   /trading/newsStatus:
     get:
-      summary: Is trading stopped for news? (from the "before" minutes until the "after" minutes around a scheduled US news event, set in the Site Settings page). No login needed, the EA calls it every few seconds.
+      summary: Is trading stopped for news? (from the "before" minutes until the "after" minutes around a scheduled US news event, set in the Trade Panel). No login needed, the EA calls it every few seconds.
       responses:
         "200": { description: "{ blackout, event, startsAt, endsAt, nextEvent, minutesBefore, minutesAfter }" }
 
@@ -199,18 +142,34 @@ paths:
         "200": { description: The EA closes the trade within a few seconds }
         "400": { description: There is no open trade }
 
-  /trading/liveIndicators:
+  /trading/strategyOptions:
     get:
-      summary: SuperTrend and HalfTrend lines of the live candles (Live Trade chart)
-      description: A value that is not sent uses the saved Strategy Value.
+      summary: Indicators, time frames and the saved strategy of one side
       parameters:
-        - { name: superTrendPeriod, in: query, schema: { type: integer }, example: 10 }
-        - { name: superTrendMultiplier, in: query, schema: { type: number }, example: 3 }
-        - { name: superTrendTimeframe, in: query, schema: { type: string }, example: 1h }
-        - { name: halfTrendAmplitude, in: query, schema: { type: integer }, example: 2 }
-        - { name: halfTrendTimeframe, in: query, schema: { type: string }, example: 15m }
+        - { name: scope, in: query, schema: { type: string, enum: [live, backTest] } }
       responses:
-        "200": { description: "{ values, superTrend: [{time, value, trend}], halfTrend: [...] } or { waiting: true }" }
+        "200": { description: "{ indicators, timeframes, strategy }" }
+
+  /trading/liveStrategy:
+    post:
+      summary: Save the strategy live trading uses
+      requestBody:
+        content:
+          application/json:
+            example: { tradeTimeframe: 15m, indicators: { superTrend: { enabled: true, timeframe: 1h, period: 10, multiplier: 3 }, halfTrend: { enabled: true, timeframe: 15m, amplitude: 2 }, adx: { enabled: true, timeframe: 15m, period: 14, threshold: 25 } } }
+      responses:
+        "200": { description: Saved }
+        "400": { description: A value is out of range }
+
+  /trading/liveIndicators:
+    post:
+      summary: Current values, combined signal and chart lines (nothing is saved)
+      requestBody:
+        content:
+          application/json:
+            example: { show: [superTrend], strategy: { tradeTimeframe: 15m, indicators: { superTrend: { enabled: true, timeframe: 1h, period: 10, multiplier: 3 }, halfTrend: { enabled: true, timeframe: 15m, amplitude: 2 }, adx: { enabled: true, timeframe: 15m, period: 14, threshold: 25 } } } }
+      responses:
+        "200": { description: "{ indicators, signal, times, lines } or { waiting: true }" }
         "400": { description: A value is out of range }
 
   /trading/liveTradeHistory:
@@ -239,47 +198,20 @@ paths:
       responses:
         "200": { description: Saved }
 
-  /trading/strategyValues:
-    get:
-      summary: The saved strategy values (the ones the live signal uses)
-      responses:
-        "200": { description: "{ values: { superTrend: { period, multiplier, timeframe }, halfTrend: { amplitude, timeframe }, adx: { period, threshold, timeframe } } }" }
-    post:
-      summary: Save the strategy values edited in the Strategy Values page
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              example: { superTrend: { period: 10, multiplier: 3, timeframe: 1h }, halfTrend: { amplitude: 2, timeframe: 15m }, adx: { period: 14, threshold: 20, timeframe: 15m } }
-      responses:
-        "200": { description: Saved }
-        "400": { description: A value is out of range }
-
-  /trading/backTestDatasets:
-    get:
-      summary: CSV price files in uploads/datasets, each with its time frame (XAU_15m_data.csv = 15 minutes)
-      responses:
-        "200": { description: "{ datasets: [{ file, size_mb, timeframe: { id, label, seconds } }] }" }
-
   /trading/runBackTest:
     post:
-      summary: Run a back test on a dataset and save it in uploads/backTesting/<name>
+      summary: Run a back test and save it in uploads/backTesting/<name>
       requestBody:
         content:
           application/json:
             example:
               name: Test one
-              dataset: XAU_15m_data.csv
               from: "2024-01-01"
               to: "2024-06-30"
-              superTrend: { period: 10, multiplier: 3, timeframe: 1h }
-              halfTrend: { amplitude: 2, timeframe: 15m }
-              adx: { period: 14, threshold: 20, timeframe: 15m }
+              strategy: { tradeTimeframe: 15m, indicators: { superTrend: { enabled: true, timeframe: 1h, period: 10, multiplier: 3 }, halfTrend: { enabled: true, timeframe: 15m, amplitude: 2 }, adx: { enabled: true, timeframe: 15m, period: 14, threshold: 25 } } }
               trade: { initialBalance: 10000, lots: 0.02, contractSize: 100, spread: 0.3, commission: 0, stopLoss: 0, takeProfit: 0 }
       responses:
-        "200": { description: Settings, summary, trades and chart data }
+        "200": { description: "{ meta, trades, chart }" }
         "400": { description: Invalid input }
         "409": { description: A back test with this name already exists }
 

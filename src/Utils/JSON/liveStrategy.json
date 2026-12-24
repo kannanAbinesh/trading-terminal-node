@@ -1,0 +1,57 @@
+{
+  "tradeTimeframe": "15m",
+  "indicators": {
+    "superTrend": {
+      "enabled": true,
+      "timeframe": "1h",
+      "period": 10,
+      "multiplier": 3
+    },
+    "halfTrend": {
+      "enabled": true,
+      "timeframe": "15m",
+      "amplitude": 2
+    },
+    "adx": {
+      "enabled": true,
+      "timeframe": "15m",
+      "period": 14,
+      "threshold": 25
+    },
+    "di": {
+      "enabled": false,
+      "timeframe": "15m",
+      "period": 14
+    },
+    "parabolicSar": {
+      "enabled": false,
+      "timeframe": "15m",
+      "start": 0.02,
+      "increment": 0.02,
+      "maximum": 0.2
+    },
+    "macd": {
+      "enabled": false,
+      "timeframe": "15m",
+      "fast": 12,
+      "slow": 26,
+      "smoothing": 9
+    },
+    "ema": {
+      "enabled": false,
+      "timeframe": "15m",
+      "fast": 9,
+      "slow": 21
+    },
+    "sma": {
+      "enabled": false,
+      "timeframe": "15m",
+      "fast": 20,
+      "slow": 50
+    },
+    "vwap": {
+      "enabled": false,
+      "timeframe": "15m"
+    }
+  }
+}

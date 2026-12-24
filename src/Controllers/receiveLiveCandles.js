@@ -2,6 +2,9 @@
 const { toNumber, safeName } = require('../helpers/csv');
 const live = require('../helpers/liveStore');
 const { saveClosedCandles, saveTicks, normalizeAccount, saveAccount } = require('../helpers/liveStorage');
+const { readStrategy } = require('../strategy/config');
+const { neededTimeframes } = require('../strategy/engine');
+const { findTimeframe } = require('../strategy/timeframes');
 
 const normalizeCandle = (item) => {
     if (!item || typeof item !== 'object') return null;
@@ -15,12 +18,13 @@ const normalizeCandle = (item) => {
 
 module.exports = {
     /* POST /api/v1/trading/liveCandles (called by the MT5 EA every second, no cookie).
-       Body : { symbol, timeframe, digits, bid, ask, history, position, account, candles[], ticks[] } */
+       Body : { symbol, timeframe, digits, bid, ask, history, position, account, candles[], ticks[],
+              utcOffset, series: { "M15": [candles] }, full: "M15,H1" }   (series = candles of the indicator time frames, in server time) */
     receiveLiveCandles: async (req, res) => {
         try {
 
             /* Variables. */
-            const { symbol, timeframe, digits, bid, ask, history, position, account, candles, ticks } = req.body || {};
+            const { symbol, timeframe, digits, bid, ask, history, position, account, candles, ticks, series, full, utcOffset } = req.body || {};
 
             /* Validate the request. */
             if (!symbol || !timeframe) return res.status(400).json({ status: 400, message: 'symbol and timeframe are required' });
@@ -55,8 +59,24 @@ module.exports = {
                 candles: incoming, bid: store.bid, ask: store.ask, position: store.position, account: live.getAccount(), updated_at: store.updated_at
             });
 
+            /* Candles of the indicator time frames (used by the Trade Panel values and chart lines). */
+            if (Number.isFinite(Number(utcOffset))) live.setUtcOffset(Number(utcOffset));
+            const fullNames = String(full || '').split(',');
+            const wanted = live.wantedTimeframes(neededTimeframes(await readStrategy('live'), { all: true }));
+            Object.entries(series || {}).forEach(([mt5Name, list]) => {
+                const frame = findTimeframe(mt5Name);
+                if (!frame || !wanted.includes(frame.id) || !Array.isArray(list)) return;
+                live.updateSeries(frame.id, list.map(normalizeCandle).filter(Boolean).sort((first, second) => first.time - second.time), fullNames.includes(mt5Name));
+            });
+            const needSeries = wanted.filter((id) => !live.hasSeries(id)).map((id) => findTimeframe(id).mt5);
+
             /* Tell the EA to send the history again if this server does not have enough candles (for example after a restart). */
-            return res.status(200).json({ status: 200, need_history: store.candles.length < live.MIN_CANDLES });
+            return res.status(200).json({
+                status: 200,
+                need_history: store.candles.length < live.MIN_CANDLES,
+                timeframes: wanted.map((id) => findTimeframe(id).mt5).join(','),
+                need_series: needSeries.join(',')
+            });
 
         } catch (error) { return res.status(400).json({ status: 400, message: `Something went wrong in receiving the live candles : ${error}` }) };
     }

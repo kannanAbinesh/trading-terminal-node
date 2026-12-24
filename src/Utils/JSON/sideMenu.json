@@ -11,36 +11,24 @@
             },
             {
                 "id": 2,
-                "name": "Site Settings",
-                "icon": "fa-solid fa-gear",
-                "page": "site-settings"
-            },
-            {
-                "id": 3,
                 "name": "Live Trade",
                 "icon": "fa-solid fa-tower-broadcast",
                 "page": "live-trade"
             },
             {
-                "id": 4,
+                "id": 3,
                 "name": "Live Trade History",
                 "icon": "fa-solid fa-clock-rotate-left",
                 "page": "live-trade-history"
             },
             {
-                "id": 5,
-                "name": "Strategy Values",
-                "icon": "fa-solid fa-percent",
-                "page": "strategy-values"
-            },
-            {
-                "id": 6,
+                "id": 4,
                 "name": "Back Testing",
                 "icon": "fa-solid fa-flask",
                 "page": "back-testing"
             },
             {
-                "id": 7,
+                "id": 5,
                 "name": "NEWS",
                 "icon": "fa-solid fa-newspaper",
                 "page": "news"

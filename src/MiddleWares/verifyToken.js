@@ -1,11 +1,10 @@
 /* Helpers. */
 const { getSessionUser } = require('../helpers/session');
 
-/* Open to everybody : the login, the branding (name and logo) and the paths MT5 calls (the EA has no login). */
+/* Open to everybody : the login and the paths MT5 calls (the EA has no login). */
 const OPEN_PATHS = [
     '/login',
     '/api/v1/auth/login',
-    '/api/v1/siteSettings/getSiteSettings',
     '/api/v1/trading/collectWeeklyNEWS',
     '/api/v1/trading/generateSignal',
     '/api/v1/trading/newsStatus',

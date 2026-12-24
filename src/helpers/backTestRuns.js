@@ -1,13 +1,15 @@
 /* Saved back tests : one folder per test in uploads/backTesting/<name>/
      meta.json    the settings and the summary (written LAST : a folder without it is not a finished test and is ignored)
      trades.csv   every trade
-     chart.json   candles, SuperTrend, HalfTrend, ADX and equity for the graphs */
+     chart.json   candles, indicator lines and equity for the graphs */
 const path = require('path');
 const fs = require('fs').promises;
 
 const { BACK_TEST_RUNS } = require('./paths');
 const { isoOf, exists } = require('./csv');
-const { timeframeOfFile, parseTimeframe } = require('./timeframes');
+const { parseTimeframe } = require('./timeframes');
+const INDICATORS = require('../indicators');
+const { upgradeMeta, upgradeChart } = require('./backTestLegacy');
 
 const TRADE_HEADER = 'no,type,lots,entry_time,entry_datetime,entry_price,exit_time,exit_datetime,exit_price,pnl,exit_reason,balance_after';
 
@@ -18,19 +20,14 @@ const folderPathOf = (folderName) => path.join(BACK_TEST_RUNS, folderName);
 /* A test is finished only when its meta.json exists. */
 const isFinished = (folderName) => exists(path.join(folderPathOf(folderName), 'meta.json'));
 
-/* Back tests saved before the time frames existed have no time frame : the time frame of their dataset file is used (XAU_15m_data.csv = 15 minutes),
-   and every indicator ran on it. Newer back tests already have them. */
-const addTimeframes = (meta) => {
-    const datasetTimeframe = timeframeOfFile(meta.dataset);
-    if (!meta.timeframe && datasetTimeframe) meta.timeframe = { id: datasetTimeframe.id, label: datasetTimeframe.label };
-
-    ['superTrend', 'halfTrend', 'adx'].forEach((name) => {
-        const indicator = meta.config?.[name];
-        if (!indicator) return;
-
-        if (!indicator.timeframe && datasetTimeframe) indicator.timeframe = datasetTimeframe.id;
-        const timeframe = parseTimeframe(indicator.timeframe);
-        indicator.timeframeLabel = timeframe ? timeframe.label : '';   /* "1 hour", shown next to the indicator in the pages. */
+/* The title, time frame name and values of every indicator, ready to be shown ("SuperTrend", "1 hour", "10 / 3"). */
+const addTimeframeLabels = (meta) => {
+    INDICATORS.forEach((indicator) => {
+        const saved = meta.config?.indicators?.[indicator.id];
+        if (!saved) return;
+        saved.title = indicator.title.split(' (')[0];
+        saved.timeframeLabel = parseTimeframe(saved.timeframe)?.label || '';
+        saved.valuesText = Object.keys(indicator.params).map((name) => saved[name]).join(' / ');
     });
     return meta;
 };
@@ -81,8 +78,8 @@ const readTradesCsv = async (folderPath) => {
 /* One saved test with its trades and graph data. */
 const readRun = async (folderName) => {
     const folderPath = folderPathOf(folderName);
-    const meta = addTimeframes(JSON.parse(await fs.readFile(path.join(folderPath, 'meta.json'), 'utf8')));
-    const chart = JSON.parse(await fs.readFile(path.join(folderPath, 'chart.json'), 'utf8'));
+    const meta = addTimeframeLabels(upgradeMeta(JSON.parse(await fs.readFile(path.join(folderPath, 'meta.json'), 'utf8'))));
+    const chart = upgradeChart(JSON.parse(await fs.readFile(path.join(folderPath, 'chart.json'), 'utf8')));
     const trades = await readTradesCsv(folderPath);
 
     return { status: 200, meta, trades, chart };
@@ -97,11 +94,11 @@ const listRuns = async () => {
 
     for (const folder of folders) {
         try {
-            runs.push(addTimeframes(JSON.parse(await fs.readFile(path.join(BACK_TEST_RUNS, folder.name, 'meta.json'), 'utf8'))));
+            runs.push(addTimeframeLabels(upgradeMeta(JSON.parse(await fs.readFile(path.join(BACK_TEST_RUNS, folder.name, 'meta.json'), 'utf8')))));
         } catch (error) { /* Not a finished test. */ };
     };
 
     return runs.sort((first, second) => String(second.createdAt).localeCompare(String(first.createdAt)));
 };
 
-module.exports = { addTimeframes, isValidFolderName, folderNameOf, saveRun, isFinished, readRun, listRuns };
+module.exports = { addTimeframeLabels, isValidFolderName, folderNameOf, saveRun, isFinished, readRun, listRuns };

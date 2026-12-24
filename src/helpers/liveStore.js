@@ -37,6 +37,35 @@ const snapshotOf = (store) => ({
     bid: store.bid, ask: store.ask, position: store.position, account, updated_at: store.updated_at
 });
 
+/* ---------- Candles of the indicator time frames (server time, newest one still forming) ----------
+   "15m" -> candles. The EA sends the whole history once, then only the newest candles. */
+const SERIES_MAX = 3000;
+const PREVIEW_MS = 10 * 60 * 1000;   /* A time frame only looked at in the panel is asked from MT5 for this long. */
+const series = new Map();
+const previewRequests = new Map();   /* "5m" -> until when it is wanted. */
+let utcOffset = 0;                   /* Server (broker) time minus UTC, seconds. */
+
+const requestTimeframes = (ids) => ids.forEach((id) => previewRequests.set(id, Date.now() + PREVIEW_MS));
+
+/* The time frames MT5 must send : the saved strategy + what the panel is looking at. */
+const wantedTimeframes = (savedIds) => {
+    previewRequests.forEach((until, id) => { if (until < Date.now()) previewRequests.delete(id); });
+    const wanted = new Set([...savedIds, ...previewRequests.keys()]);
+    series.forEach((candles, id) => { if (!wanted.has(id)) series.delete(id); });   /* No longer updated, so it would get old. */
+    return [...wanted];
+};
+
+const updateSeries = (id, candles, isFull) => {
+    if (isFull) series.set(id, []);
+    const list = series.get(id);
+    if (!list) return;   /* The history is not here yet : it is asked for in the answer. */
+    candles.forEach((candle) => upsertCandle(list, candle));
+    if (list.length > SERIES_MAX) list.splice(0, list.length - SERIES_MAX);
+};
+
+/* Closed candles of every time frame (the last one of each is still forming). */
+const closedSeries = () => Object.fromEntries([...series].map(([id, candles]) => [id, candles.slice(0, -1)]));
+
 /* ---------- SSE ---------- */
 const send = (client, event, data) => {
     client.res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -87,6 +116,10 @@ const addClient = (req, res) => {
 module.exports = {
     MAX_CANDLES, MIN_CANDLES,
     upsertCandle, getStore, broadcastEvent, broadcastLive, addClient,
+    requestTimeframes, wantedTimeframes, updateSeries, closedSeries,
+    hasSeries: (id) => series.has(id),
+    setUtcOffset: (seconds) => { utcOffset = seconds; },
+    getUtcOffset: () => utcOffset,
     setActiveKey: (key) => { activeKey = key; },
     getActiveStore: () => (activeKey && stores.has(activeKey)) ? stores.get(activeKey) : null,
     getAccount: () => account,

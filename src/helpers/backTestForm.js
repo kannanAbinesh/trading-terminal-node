@@ -1,13 +1,9 @@
 /* Checks the "New back test" form and turns it into the settings the engine needs.
    Throws an Error with a readable message when something is not valid (the page shows it in a toast).
-
-   A strategy value that is left empty uses the saved strategy value (Strategy Values page). */
-const path = require('path');
-
-const { DATASETS } = require('./paths');
-const { exists } = require('./csv');
+   The strategy values are the back test's own (never the live ones). */
+const INDICATORS = require('../indicators');
 const { readNumber } = require('./numberField');
-const { readStrategyValues, mergeStrategyValues } = require('./strategyValues');
+const { readStrategy, cleanStrategy } = require('../strategy/config');
 
 const DATE_FORMAT = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -16,17 +12,6 @@ const readName = (body) => {
     const name = String(body.name || '').trim();
     if (!/^[A-Za-z0-9 _-]{1,60}$/.test(name)) throw new Error('Name is required (letters, numbers, space, - and _ only, max 60 characters)');
     return name;
-};
-
-/* The dataset must be a CSV file that exists in uploads/datasets. */
-const readDataset = async (body) => {
-    const dataset = String(body.dataset || '');
-    const isPlainCsvName = dataset && path.basename(dataset) === dataset && dataset.toLowerCase().endsWith('.csv');
-
-    if (!isPlainCsvName || !(await exists(path.join(DATASETS, dataset)))) {
-        throw new Error('Select a dataset from the list (CSV files in uploads/datasets)');
-    };
-    return dataset;
 };
 
 const readDates = (body) => {
@@ -51,13 +36,13 @@ const readTradeSettings = (trade = {}) => ({
 
 const readBackTestRequest = async (body = {}) => {
     const name = readName(body);
-    const dataset = await readDataset(body);
     const { from, to } = readDates(body);
+    const strategy = cleanStrategy(body.strategy, await readStrategy('backTest'));
 
-    const strategy = mergeStrategyValues(body, await readStrategyValues());
-    const config = { ...strategy, trade: readTradeSettings(body.trade) };
+    const hasDirection = INDICATORS.some((indicator) => indicator.type === 'direction' && strategy.indicators[indicator.id].enabled);
+    if (!hasDirection) throw new Error('Enable at least one indicator that gives a direction (ADX is only a filter).');
 
-    return { name, dataset, from, to, config };
+    return { name, from, to, strategy, trade: readTradeSettings(body.trade) };
 };
 
 module.exports = { readBackTestRequest };

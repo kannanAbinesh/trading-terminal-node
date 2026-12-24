@@ -1,9 +1,10 @@
-/* Back test result view : summary numbers, trade chart, ADX chart, equity chart and the trades table.
+/* Back test result view : summary numbers, trade chart, ADX / MACD charts, equity chart and the trades table.
 
    Used by the Back Testing page (needs the Lightweight Charts and indicator-lines scripts loaded first).
 
    BTView.mount(containerElement);    // once : builds the markup inside the container
-   BTView.render(result);             // result = { meta, trades, chart } from the API */
+   BTView.render(result);             // result = { meta, trades, chart } from the API
+                                      // chart = { candles, lines[], equity } */
 (function () {
 
     /* Variable declarations. */
@@ -24,17 +25,15 @@
         <section class="back-testing-stats" data-role="stats"></section>
 
         <section class="back-testing-block">
+            <div class="back-testing-block-head"><h3>Values used</h3></div>
+            <div class="back-testing-used" data-role="used"></div>
+        </section>
+
+        <section class="back-testing-block">
             <div class="back-testing-block-head">
                 <h3>Trade chart</h3>
                 <div class="back-testing-toggles">
-                    <label class="back-testing-toggle">
-                        <input type="checkbox" data-role="showSuperTrend">
-                        <b class="back-testing-key back-testing-key-supertrend"></b>SuperTrend <small data-role="superTrendFrame"></small>
-                    </label>
-                    <label class="back-testing-toggle">
-                        <input type="checkbox" data-role="showHalfTrend">
-                        <b class="back-testing-key back-testing-key-halftrend"></b>HalfTrend <small data-role="halfTrendFrame"></small>
-                    </label>
+                    <span data-role="toggles"></span>
                     <button type="button" class="back-testing-link" data-role="fit">Show all</button>
                 </div>
             </div>
@@ -42,16 +41,20 @@
             <div class="back-testing-chart back-testing-chart-main" data-role="chart"></div>
         </section>
 
-        <section class="back-testing-block">
+        <section class="back-testing-block" data-role="adxBlock">
             <div class="back-testing-block-head">
-                <h3>ADX <small data-role="adxFrame"></small></h3>
-                <span class="back-testing-hint">
-                    <b class="back-testing-key back-testing-key-adx"></b>ADX
-                    <b class="back-testing-key back-testing-key-plus"></b>+DI
-                    <b class="back-testing-key back-testing-key-minus"></b>-DI
-                </span>
+                <h3>ADX and DI</h3>
+                <span class="back-testing-hint" data-role="adxHint"></span>
             </div>
             <div class="back-testing-chart back-testing-chart-adx" data-role="adx"></div>
+        </section>
+
+        <section class="back-testing-block" data-role="macdBlock">
+            <div class="back-testing-block-head">
+                <h3>MACD</h3>
+                <span class="back-testing-hint" data-role="macdHint"></span>
+            </div>
+            <div class="back-testing-chart back-testing-chart-adx" data-role="macd"></div>
         </section>
 
         <section class="back-testing-block">
@@ -89,7 +92,7 @@
             </div>
         </section>`;
 
-    const ROLE_NAMES = ["title", "note", "stats", "fit", "showSuperTrend", "showHalfTrend", "superTrendFrame", "halfTrendFrame", "adxFrame", "legend", "chart", "adx", "equity", "count", "tbody", "empty", "pageInfo", "prev", "next"];
+    const ROLE_NAMES = ["title", "note", "stats", "used", "toggles", "fit", "legend", "chart", "adxBlock", "adxHint", "adx", "macdBlock", "macdHint", "macd", "equity", "count", "tbody", "empty", "pageInfo", "prev", "next"];
 
     let elements = null;     /* The parts of the mounted markup. */
     let charts = null;       /* The charts and their series (created on the first render, when the container is visible). */
@@ -211,9 +214,7 @@
         });
 
         const adxChart = createOneChart(elements.adx);
-        const adxLine = adxChart.addLineSeries({ color: "#1f3a3b", lineWidth: 2, priceLineVisible: false, lastValueVisible: true });
-        const plusLine = adxChart.addLineSeries({ color: COLOR_UP, lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
-        const minusLine = adxChart.addLineSeries({ color: COLOR_DOWN, lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
+        const macdChart = createOneChart(elements.macd);
 
         const equityChart = createOneChart(elements.equity);
         const equityLine = equityChart.addAreaSeries({
@@ -227,18 +228,17 @@
         charts = {
             mainChart: mainChart,
             candleSeries: candleSeries,
-            adxLine: adxLine,
-            plusLine: plusLine,
-            minusLine: minusLine,
+            adxChart: adxChart,
+            macdChart: macdChart,
+            paneSeries: [],          /* The lines of the ADX and MACD charts. */
             equityLine: equityLine,
-            indicatorLines: IndicatorLines.create(mainChart),   /* SuperTrend and HalfTrend. */
+            indicatorLines: IndicatorLines.create(mainChart),
             tradeLines: [],          /* Dotted line of every trade. */
-            thresholdLine: null,     /* ADX minimum. */
             startBalanceLine: null,
             lastCandle: null
         };
 
-        linkChartsTogether([mainChart, adxChart, equityChart]);
+        linkChartsTogether([mainChart, adxChart, macdChart, equityChart]);
 
         /* O / H / L / C of the candle under the mouse. */
         mainChart.subscribeCrosshairMove(function (param) {
@@ -248,12 +248,32 @@
 
         elements.fit.addEventListener("click", function () { mainChart.timeScale().fitContent(); });
 
-        /* Check boxes : show or hide the indicator lines. */
-        elements.showSuperTrend.addEventListener("change", function () {
-            charts.indicatorLines.setVisible("superTrend", elements.showSuperTrend.checked);
-        });
-        elements.showHalfTrend.addEventListener("change", function () {
-            charts.indicatorLines.setVisible("halfTrend", elements.showHalfTrend.checked);
+    };
+
+    /* ---------- Indicators of this run ---------- */
+
+    function drawPriceLines(times) {
+        const hidden = Array.from(elements.toggles.querySelectorAll("input:not(:checked)")).map(function (box) { return box.value; });
+        charts.indicatorLines.draw(times, state.priceLines.filter(function (line) { return hidden.indexOf(line.indicator) === -1; }));
+    };
+
+    /* The ADX / DI chart and the MACD chart (shown only when the run used them). */
+    function drawPane(pane, chart, lines, times, config) {
+        const paneLines = lines.filter(function (line) { return line.pane === pane; });
+        elements[pane + "Block"].hidden = paneLines.length === 0;
+        elements[pane + "Hint"].textContent = paneLines.map(function (line) {
+            return line.label + " (" + config.indicators[line.indicator].timeframeLabel + ")";
+        }).join("  \u00b7  ");
+
+        paneLines.forEach(function (line) {
+            const series = chart.addLineSeries({ color: line.color, lineWidth: line.key === "adx" ? 2 : 1, priceLineVisible: false, lastValueVisible: false });
+            series.setData(times.map(function (time, index) {
+                return line.values[index] === null ? { time: time } : { time: time, value: line.values[index] };
+            }));
+            if (line.key === "adx") {
+                series.createPriceLine({ price: config.indicators.adx.threshold, color: "#8b5cf6", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "Min " + config.indicators.adx.threshold });
+            };
+            charts.paneSeries.push({ chart: chart, series: series });
         });
     };
 
@@ -359,7 +379,7 @@
         }).join("");
 
         /* The time frame is named like the dataset file : XAU_15m_data.csv = 15 minutes. */
-        const candleFrame = meta.timeframe ? meta.timeframe.label : meta.dataset;
+        const candleFrame = meta.timeframe.label;
         elements.title.innerHTML = "<b>" + escapeHtml(meta.name) + "</b><span>" + escapeHtml(candleFrame) + " candles" +
             " &middot; " + meta.from.slice(0, 10) + " to " + meta.to.slice(0, 10) +
             " &middot; " + meta.candleCount.toLocaleString("en-US") + " candles</span>";
@@ -447,15 +467,17 @@
 
         drawSummary(meta);
 
-        /* The time frame each indicator ran on. */
-        elements.superTrendFrame.textContent = "(" + config.superTrend.timeframeLabel + ")";
-        elements.halfTrendFrame.textContent = "(" + config.halfTrend.timeframeLabel + ")";
-        elements.adxFrame.textContent = "(" + config.adx.timeframeLabel + ")";
+        elements.used.innerHTML = Object.keys(config.indicators).map(function (id) { return config.indicators[id]; })
+            .filter(function (indicator) { return indicator.enabled; })
+            .map(function (indicator) {
+                return "<span><b>" + escapeHtml(indicator.title) + "</b> " + escapeHtml([indicator.valuesText, indicator.timeframeLabel].filter(Boolean).join(" \u00b7 ")) + "</span>";
+            }).join("");
 
         /* Candles. */
         const candles = chartData.candles.map(function (row) {
             return { time: row[0], open: row[1], high: row[2], low: row[3], close: row[4] };
         });
+        const times = candles.map(function (candle) { return candle.time; });
         charts.candleSeries.setData(candles);
         charts.lastCandle = candles[candles.length - 1];
         drawLegend(charts.lastCandle);
@@ -463,20 +485,24 @@
         state.indexByTime = new Map();
         candles.forEach(function (candle, index) { state.indexByTime.set(candle.time, index); });
 
-        /* SuperTrend and HalfTrend lines (drawn only for the check boxes that are ticked). */
-        charts.indicatorLines.setData({ superTrend: chartData.superTrend, halfTrend: chartData.halfTrend }, 0);
-        charts.indicatorLines.setVisible("superTrend", elements.showSuperTrend.checked);
-        charts.indicatorLines.setVisible("halfTrend", elements.showHalfTrend.checked);
+        /* Lines over the candles, with one check box per indicator. */
+        state.priceLines = chartData.lines.filter(function (line) { return line.pane === "price"; });
+        const ids = Array.from(new Set(state.priceLines.map(function (line) { return line.indicator; })));
+        elements.toggles.innerHTML = ids.map(function (id) {
+            const line = state.priceLines.find(function (item) { return item.indicator === id; });
+            const indicator = config.indicators[id];
+            return '<label class="back-testing-toggle"><input type="checkbox" value="' + id + '" checked>' +
+                '<b class="back-testing-key" style="background:' + line.color + '"></b>' +
+                escapeHtml(indicator.title) + " <small>(" + escapeHtml(indicator.timeframeLabel) + ")</small></label>";
+        }).join("");
+        elements.toggles.onchange = function () { drawPriceLines(times); };
+        charts.indicatorLines.clear();
+        drawPriceLines(times);
 
-        /* ADX with its minimum line. */
-        charts.adxLine.setData(chartData.adx.map(function (row) { return adxPoint(row, 1); }));
-        charts.plusLine.setData(chartData.adx.map(function (row) { return adxPoint(row, 2); }));
-        charts.minusLine.setData(chartData.adx.map(function (row) { return adxPoint(row, 3); }));
-
-        if (charts.thresholdLine) charts.adxLine.removePriceLine(charts.thresholdLine);
-        charts.thresholdLine = charts.adxLine.createPriceLine({
-            price: config.adx.threshold, color: "#8b5cf6", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "Min " + config.adx.threshold
-        });
+        charts.paneSeries.forEach(function (item) { item.chart.removeSeries(item.series); });
+        charts.paneSeries = [];
+        drawPane("adx", charts.adxChart, chartData.lines, times, config);
+        drawPane("macd", charts.macdChart, chartData.lines, times, config);
 
         /* Equity with the start balance line. */
         charts.equityLine.setData(chartData.equity.map(function (row) { return { time: row[0], value: row[1] }; }));

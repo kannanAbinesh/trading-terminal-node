@@ -1,135 +1,104 @@
 /* Helpers. */
-const { computeIndicators, adaptToBase, decideTarget } = require('../helpers/strategy');
-const { readStrategyValues } = require('../helpers/strategyValues');
+const INDICATORS = require('../indicators');
+const { readStrategy } = require('../strategy/config');
+const { neededTimeframes, runIndicators, evaluate, decideTarget } = require('../strategy/engine');
+const { findTimeframe } = require('../strategy/timeframes');
 const { getNewsStatus } = require('../helpers/newsBlackout');
-const { readSiteSettings, clearClosedDirection } = require('../helpers/siteSettings');
-const { parseTimeframe, timeframeFromSeconds, gapOfCandles } = require('../helpers/timeframes');
+const { readBotState, clearClosedDirection } = require('../helpers/botState');
 const { environment } = require('../../config');
 
-/* Variables. */
-const MIN_CANDLES = 300;   /* The indicators smooth over history, so they need this many closed candles to be trusted. */
-
 /* "BUY" | "SELL" | anything else  ->  1 | -1 | 0 */
-const positionToNumber = (position) => {
-    const text = String(position || '').trim().toUpperCase();
-    if (text === 'BUY') return 1;
-    if (text === 'SELL') return -1;
-    return 0;
-};
+const positionToNumber = (position) => ({ BUY: 1, SELL: -1 })[String(position || '').trim().toUpperCase()] || 0;
+const numberToTarget = (number) => number === 1 ? 'BUY' : number === -1 ? 'SELL' : 'FLAT';
 
-/* 1 | -1 | 0  ->  "BUY" | "SELL" | "FLAT" */
-const numberToTarget = (number) => {
-    if (number === 1) return 'BUY';
-    if (number === -1) return 'SELL';
-    return 'FLAT';
-};
-
-/* Turns the candles sent by the EA into numbers, oldest first. Throws an Error when a candle is not valid. */
+/* The candles of one time frame as numbers, oldest first. Throws when one is not valid. */
 const readCandles = (rawCandles) => {
-    if (!Array.isArray(rawCandles) || rawCandles.length === 0) throw new Error('Please send the required data (candles array).');
-
     const candles = rawCandles.map((candle) => ({
         time: Number(candle.time),
         open: Number(candle.open),
         high: Number(candle.high),
         low: Number(candle.low),
-        close: Number(candle.close)
+        close: Number(candle.close),
+        volume: Number(candle.volume) || 0
     }));
-
-    const allValid = candles.every((candle) => Object.values(candle).every(Number.isFinite));
-    if (!allValid) throw new Error('Every candle needs a numeric time, open, high, low and close.');
-
+    if (!candles.every((candle) => Object.values(candle).every(Number.isFinite))) throw new Error('Every candle needs a numeric time, open, high, low and close.');
     return candles.sort((first, second) => first.time - second.time);
 };
 
 module.exports = {
-    /* POST /api/v1/trading/generateSignal (called by the MT5 EA on every new candle, no login cookie).
-       Body     : { symbol, timeframe, position: "BUY" | "SELL" | "NONE", candles: [{ time, open, high, low, close, volume }] }
-       Answer   : target_position = BUY | SELL | FLAT. The EA makes its position equal to it (FLAT = close everything).
-
-       The target is FLAT when
-         - SuperTrend and HalfTrend disagree, or ADX is too low for a new trade (trend rule),
-         - it is the window around a news event (Site Settings : minutes before and after) (news rule, every open trade is closed),
-         - trading was stopped by hand (only new trades are blocked).
-
-       Every indicator runs on its own time frame (Strategy Values page) : for example HalfTrend on the 15 minute candles
-       the EA sends and SuperTrend on 1 hour candles made from them. */
+    /* POST /api/v1/trading/generateSignal (called by the MT5 EA when a candle of the TRADE time frame closes, no login cookie).
+       Body   : { symbol, position: "BUY" | "SELL" | "NONE", series: { "M15": [closed candles], "H1": [...] } }
+       Answer : target_position = BUY | SELL | FLAT. The EA makes its position equal to it.
+       The settings are the ones saved in the Trade Panel (liveStrategy.json). */
     generateSignal: async (req, res) => {
         try {
 
-            /* Validate the request. */
-            let candles;
-            try { candles = readCandles(req.body?.candles); } catch (error) { return res.status(400).json({ status: 400, message: error.message }); }
+            const strategy = await readStrategy('live');
+            const tradeTimeframe = findTimeframe(strategy.tradeTimeframe);
+            const rawSeries = req.body?.series;
 
-            if (candles.length < MIN_CANDLES) {
-                return res.status(400).json({ status: 400, message: `Please send at least ${MIN_CANDLES} closed candles (5000 recommended, so the bigger time frames have enough candles). Received ${candles.length}.` });
+            if (!rawSeries || typeof rawSeries !== 'object') {
+                return res.status(400).json({ status: 400, message: 'No candles per time frame received. Compile and attach the new metaBot.mq5 (v3.00).' });
             };
 
-            /* The time frame of the candles : from the EA ("M15"), or from the gap between the candles. */
-            const baseTimeframe = parseTimeframe(req.body.timeframe) || timeframeFromSeconds(gapOfCandles(candles));
+            const series = {};
+            try {
+                Object.entries(rawSeries).forEach(([mt5Name, list]) => {
+                    const frame = findTimeframe(mt5Name);
+                    if (frame && Array.isArray(list) && list.length) series[frame.id] = readCandles(list);
+                });
+            } catch (error) { return res.status(400).json({ status: 400, message: error.message }); }
 
-            /* Indicators on the saved strategy values (each one on its own time frame). */
-            const { values, warnings } = adaptToBase(await readStrategyValues(), baseTimeframe);
-            const settings = await readSiteSettings();
-            let indicators;
-            try { indicators = computeIndicators(candles, values, baseTimeframe); } catch (error) { return res.status(400).json({ status: 400, message: error.message }); }
+            /* Every enabled indicator needs the candles of its time frame (they can be missing right after a settings change). */
+            const missing = neededTimeframes(strategy).filter((id) => !series[id]);
+            if (missing.length) return res.status(400).json({ status: 400, message: `Candles are missing for: ${missing.map((id) => findTimeframe(id).mt5).join(', ')}.` });
 
-            const last = candles.length - 1;
-            const superTrendTrend = indicators.superTrend.trend[last];
-            const halfTrendTrend = indicators.halfTrend.trend[last];
-            const adxValue = indicators.adx.adx[last];
+            /* Decide on the last closed candle of the trade time frame. */
+            const lastBar = series[tradeTimeframe.id][series[tradeTimeframe.id].length - 1];
+            const results = runIndicators(strategy, series, [lastBar.time]);
+            const evaluation = evaluate(strategy, results, 0);
             const currentPosition = positionToNumber(req.body.position);
 
-            /* Rule 1 : the trend rule. */
-            let decision = decideacTarget({ currentPosition, superTrendTrend, halfTrendTrend, adxValue, adxThreshold: values.adx.threshold });
+            /* Rule 1 : the strategy. */
+            let decision = decideTarget(currentPosition, evaluation);
 
-            /* Rule 2 : the trade was closed by hand. The same trend is not entered again, the bot waits for a new trend.
-               The wait ends when SuperTrend and HalfTrend stop pointing the closed way. */
-            const closedDirection = settings.closedDirection;
-            if (closedDirection !== 0) {
-                const sameTrendContinues = superTrendTrend === closedDirection && halfTrendTrend === closedDirection;
-                if (sameTrendContinues) decision = { target: 0, reason: 'manual_close_waiting_new_trend' };
+            /* Rule 2 : the trade was closed by hand. The same direction is not entered again until the signal changes. */
+            const state = await readBotState();
+            if (state.closedDirection !== 0 && evaluation.ready) {
+                if (evaluation.direction === state.closedDirection) decision = { target: 0, reason: 'manual_close_waiting_new_trend' };
                 else await clearClosedDirection();
             };
 
             /* Rule 3 : trading is OFF. Only a NEW trade is blocked. */
-            const wantsNewTrade = decision.target !== 0 && decision.target !== currentPosition;
-            if (!settings.tradingEnabled && wantsNewTrade) decision = { target: 0, reason: 'trading_stopped' };
+            if (!state.tradingEnabled && decision.target !== 0 && decision.target !== currentPosition) decision = { target: 0, reason: 'trading_stopped' };
 
             /* Rule 4 : news. Always wins : the open trade is closed and no trade is opened. */
             const news = await getNewsStatus();
             if (news.blackout) decision = { target: 0, reason: 'news_blackout' };
 
+            /* A short text for the EA log : "SuperTrend[10m]=BUY ADX[15m]=OK". */
+            const summary = INDICATORS.filter((indicator) => strategy.indicators[indicator.id].enabled).map((indicator) => {
+                const result = results[indicator.id];
+                const text = !result.ready[0] ? 'NOT-READY'
+                    : indicator.type === 'filter' ? (result.signal[0] === 1 ? 'OK' : 'LOW')
+                        : ({ 1: 'BUY', '-1': 'SELL' })[result.signal[0]] || 'NEUTRAL';
+                return `${indicator.title.split(' (')[0]}[${strategy.indicators[indicator.id].timeframe}]=${text}`;
+            }).join(' ');
+
             const response = {
                 status: 200,
                 symbol: req.body.symbol || null,
-                timeframe: req.body.timeframe || null,
-                timeframe_label: baseTimeframe.label,
-                indicator_timeframes: { superTrend: indicators.timeframes.superTrend.id, halfTrend: indicators.timeframes.halfTrend.id, adx: indicators.timeframes.adx.id },
-                warnings,
-                candle_time: candles[last].time,
-
-                st_bull: superTrendTrend === 1,
-                ht_bull: halfTrendTrend === 1,
-                st_flipped: superTrendTrend !== indicators.superTrend.trend[last - 1],
-                ht_flipped: halfTrendTrend !== indicators.halfTrend.trend[last - 1],
-
-                adx: Number.isFinite(adxValue) ? Number(adxValue.toFixed(2)) : null,
-                adx_min: values.adx.threshold,
-                adx_ok: Number.isFinite(adxValue) && adxValue >= values.adx.threshold,
-
-                trading_enabled: settings.tradingEnabled,
+                trade_timeframe: tradeTimeframe.mt5,
+                candle_time: lastBar.time,
+                summary: summary || 'no indicator enabled',
+                trading_enabled: state.tradingEnabled,
                 news_blackout: news.blackout,
-                news_event: news.event ? `${news.event.currency} ${news.event.name}` : null,
-
                 current_position: numberToTarget(currentPosition),
                 target_position: numberToTarget(decision.target),
                 reason: decision.reason
             };
 
-            if (environment === 'DEVELOPMENT') {
-                console.log(`[signal] ${response.symbol || ''} ${baseTimeframe.label} (ST ${response.indicator_timeframes.superTrend}, HT ${response.indicator_timeframes.halfTrend}, ADX ${response.indicator_timeframes.adx}) ST=${response.st_bull ? 'BULL' : 'BEAR'} HT=${response.ht_bull ? 'BULL' : 'BEAR'} ADX=${response.adx} -> ${response.target_position} (${response.reason})`);
-            };
+            if (environment === 'DEVELOPMENT') console.log(`[signal] ${response.symbol || ''} ${tradeTimeframe.label} : ${response.summary} -> ${response.target_position} (${response.reason})`);
 
             return res.status(200).json(response);
 

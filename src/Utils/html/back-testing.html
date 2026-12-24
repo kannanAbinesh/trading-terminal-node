@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <link rel="stylesheet" href="/utils/style/commonStyles.css">
     <link rel="stylesheet" href="/utils/style/back-testing.css">
+    <link rel="stylesheet" href="/utils/style/strategy-panel.css">
 </head>
 
 <body>
@@ -33,7 +34,7 @@
                         <tr>
                             <th>#</th>
                             <th>Name</th>
-                            <th>Time frame</th>
+                            <th>Trade time frame</th>
                             <th>Period (UTC)</th>
                             <th>Strategy values</th>
                             <th class="back-testing-num">Trades</th>
@@ -83,12 +84,6 @@
                             <input type="text" id="fName" maxlength="60" placeholder="e.g. ST-HT M15 2024" required>
                             <em>This is the folder name saved in uploads/backTesting</em>
                         </label>
-                        <label class="back-testing-field back-testing-wide">Candles time frame (dataset) *
-                            <select id="fDataset" required>
-                                <option value="">Loading...</option>
-                            </select>
-                            <em>Named like the CSV files in uploads/datasets (XAU_15m_data.csv = 15 minutes)</em>
-                        </label>
                         <label class="back-testing-field">From date
                             <input type="date" id="fFrom">
                         </label>
@@ -99,34 +94,8 @@
                 </fieldset>
 
                 <fieldset class="back-testing-group">
-                    <legend>Strategy values (leave a field empty to use the saved Strategy Values)</legend>
-                    <div class="back-testing-grid">
-                        <label class="back-testing-field">SuperTrend ATR period
-                            <input type="number" id="fStPeriod" placeholder="10" min="2" max="200" step="1">
-                        </label>
-                        <label class="back-testing-field">SuperTrend multiplier
-                            <input type="number" id="fStMult" placeholder="3" min="0.1" max="20" step="0.1">
-                        </label>
-                        <label class="back-testing-field back-testing-wide">SuperTrend time frame
-                            <select id="fStFrame"></select>
-                        </label>
-                        <label class="back-testing-field">HalfTrend amplitude
-                            <input type="number" id="fHtAmp" placeholder="2" min="1" max="50" step="1">
-                        </label>
-                        <label class="back-testing-field back-testing-wide">HalfTrend time frame
-                            <select id="fHtFrame"></select>
-                        </label>
-                        <label class="back-testing-field">ADX period
-                            <input type="number" id="fAdxPeriod" placeholder="14" min="2" max="100" step="1">
-                        </label>
-                        <label class="back-testing-field">ADX minimum (threshold)
-                            <input type="number" id="fAdxMin" placeholder="20" min="0" max="100" step="1">
-                        </label>
-                        <label class="back-testing-field back-testing-wide">ADX time frame
-                            <select id="fAdxFrame"></select>
-                            <em>Every indicator can run on its own time frame (the same as the candles or bigger), for example HalfTrend on 15 minutes and SuperTrend on 1 hour.</em>
-                        </label>
-                    </div>
+                    <legend>Strategy (used by this back test only, live trading is not changed)</legend>
+                    <div id="btStrategy">Loading...</div>
                 </fieldset>
 
                 <fieldset class="back-testing-group">
@@ -173,8 +142,8 @@
 
     <script src="/utils/thirdParty/lightweight-charts.js"></script> <!-- Chart library (local copy). -->
     <script src="/utils/js/toaster.js"></script> <!-- Toaster + apiFetch. -->
-    <script src="/utils/js/timeframes.js"></script> <!-- Time frame names (15 minutes, 1 hour ...). -->
-    <script src="/utils/js/indicator-lines.js"></script> <!-- SuperTrend / HalfTrend lines. -->
+    <script src="/utils/js/indicator-lines.js"></script> <!-- Indicator lines on the chart. -->
+    <script src="/utils/js/strategy-panel.js"></script> <!-- The strategy form. -->
     <script src="/utils/js/back-testing-view.js"></script> <!-- Result view (summary, charts, trades). -->
     <script src="/utils/js/back-testing.js"></script> <!-- List, new back test form and opening a result. -->
 </body>

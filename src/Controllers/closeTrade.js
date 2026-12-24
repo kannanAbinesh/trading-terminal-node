@@ -1,6 +1,6 @@
 /* Helpers. */
 const live = require('../helpers/liveStore');
-const { requestClose } = require('../helpers/siteSettings');
+const { requestClose } = require('../helpers/botState');
 
 module.exports = {
     /* POST /api/v1/trading/closeTrade (developer only) : exits the open trade now. Trading stays ON.

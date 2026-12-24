@@ -1,5 +1,5 @@
 /* Helpers. */
-const { setTradingEnabled } = require('../helpers/siteSettings');
+const { setTradingEnabled } = require('../helpers/botState');
 
 module.exports = {
     /* POST /api/v1/trading/startTrading (developer only) : trading is ON, new trades are allowed again. */

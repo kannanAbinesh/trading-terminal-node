@@ -29,21 +29,3 @@
     padding: 0;
     box-sizing: border-box;
 }
-
-
-/* The logo of the Site Settings page : the picture fills the round icon box, and the icon's colour box is not needed any more. */
-.brand-logo-has-image {
-    background: none !important;
-    box-shadow: none !important;
-    overflow: hidden;
-}
-
-.brand-logo-has-image i {
-    display: none;
-}
-
-.brand-logo-has-image img {
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
-}

@@ -5,12 +5,10 @@
    3. RESULT : the "View" button of a row (or a test that was just run) opens the result. "Back to the list" returns.
 
    Server routes
-   - GET  backTestHistory         : the saved back tests (list).
-   - GET  backTestResult?name=    : one saved back test (summary, chart data and trades).
-   - GET  backTestDatasets        : CSV files that can be used (named by their time frame : XAU_15m_data.csv = 15 minutes).
-   - GET  timeframes              : the time frames an indicator can run on.
-   - GET  strategyValues          : the saved strategy values (shown in the form; an empty field uses them).
-   - POST runBackTest             : run and save a new back test.
+   - GET  backTestHistory               : the saved back tests (list).
+   - GET  backTestResult?name=          : one saved back test (summary, chart data and trades).
+   - GET  strategyOptions?scope=backTest : the indicators, time frames and the values of the last back test.
+   - POST runBackTest                   : run and save a new back test.
 
    The result itself (cards, charts, trades) is drawn by back-testing-view.js (BTView). */
 (function () {
@@ -18,9 +16,8 @@
     /* Variable declarations. */
     const HISTORY_URL = "/api/v1/trading/backTestHistory";
     const RESULT_URL = "/api/v1/trading/backTestResult?name=";
-    const DATASETS_URL = "/api/v1/trading/backTestDatasets";
     const RUN_URL = "/api/v1/trading/runBackTest";
-    const STRATEGY_VALUES_URL = "/api/v1/trading/strategyValues";
+    const OPTIONS_URL = "/api/v1/trading/strategyOptions?scope=backTest";
     const PAGE_SIZE = 10;
 
     const listView = document.getElementById("btListView");
@@ -37,10 +34,7 @@
     let shownRuns = [];        /* After the search. */
     let currentPage = 1;
     let resultIsMounted = false;
-    let datasetsAreLoaded = false;
-    let datasets = [];         /* The CSV files with their time frames. */
-    let allTimeframes = [];    /* Every time frame an indicator can use. */
-    let savedValues = null;    /* The saved strategy values (they decide the time frames shown in the form). */
+    let strategyPanel = null;  /* The strategy form of the popup. */
 
     /* ---------- Small helpers ---------- */
 
@@ -93,7 +87,7 @@
         const searchText = document.getElementById("btSearch").value.trim().toLowerCase();
 
         shownRuns = savedRuns.filter(function (run) {
-            const searchableText = (run.name + " " + run.dataset + " " + (run.timeframe ? run.timeframe.label : "")).toLowerCase();
+            const searchableText = (run.name + " " + (run.timeframe ? run.timeframe.label : "")).toLowerCase();
             return !searchText || searchableText.indexOf(searchText) !== -1;
         });
 
@@ -107,15 +101,19 @@
         const profit = summary.netProfit;
         const profitFactor = summary.profitFactor === null ? "n/a" : summary.profitFactor.toFixed(2);
 
+        const used = Object.keys(config.indicators).map(function (id) { return config.indicators[id]; })
+            .filter(function (indicator) { return indicator.enabled; })
+            .map(function (indicator) {
+                return '<span class="back-testing-sub">' + escapeHtml(indicator.title + " " + indicator.valuesText + " \u00b7 " + indicator.timeframeLabel) + "</span>";
+            }).join("");
+
         return "<tr>" +
             "<td>" + number + "</td>" +
             '<td><span class="back-testing-name">' + escapeHtml(run.name) + "</span></td>" +
-            "<td>" + escapeHtml(run.timeframe ? run.timeframe.label : run.dataset) + "</td>" +
+            "<td>" + escapeHtml(run.timeframe.label) + "</td>" +
             "<td>" + run.from.slice(0, 10) + " to " + run.to.slice(0, 10) +
             '<span class="back-testing-sub">' + run.candleCount.toLocaleString("en-US") + " candles</span></td>" +
-            "<td>ST " + (config.superTrend.period || config.superTrend.atrPeriod) + " / " + config.superTrend.multiplier + " &middot; " + escapeHtml(config.superTrend.timeframeLabel || "") +
-            '<span class="back-testing-sub">HT ' + config.halfTrend.amplitude + " &middot; " + escapeHtml(config.halfTrend.timeframeLabel || "") + "</span>" +
-            '<span class="back-testing-sub">ADX ' + config.adx.period + " / " + config.adx.threshold + " &middot; " + escapeHtml(config.adx.timeframeLabel || "") + "</span></td>" +
+            "<td>" + used + "</td>" +
             '<td class="back-testing-num">' + summary.totalTrades + "</td>" +
             '<td class="back-testing-num">' + summary.winRate.toFixed(1) + "%</td>" +
             '<td class="back-testing-num">' + profitFactor + "</td>" +
@@ -171,61 +169,16 @@
 
     /* ---------- New back test : the popup ---------- */
 
-    async function loadDatasets() {
-        const select = document.getElementById("fDataset");
-        const response = await window.apiFetch(DATASETS_URL);
+    /* The form is built once. It starts with the values of the last back test and keeps what was typed. */
+    async function loadStrategyForm() {
+        const box = document.getElementById("btStrategy");
+        const response = await window.apiFetch(OPTIONS_URL, { quiet: true });
 
-        if (!response.ok) {
-            select.innerHTML = '<option value="">Could not load the datasets</option>';
+        if (!response.ok || !response.data.timeframes.length) {
+            box.textContent = response.data.message || "No CSV files found in uploads/datasets.";
             return;
         };
-
-        datasets = (response.data.datasets || []).filter(function (dataset) { return dataset.timeframe; });
-        if (datasets.length === 0) {
-            select.innerHTML = '<option value="">No CSV files found in uploads/datasets</option>';
-            return;
-        };
-
-        const options = datasets.map(function (dataset) {
-            return '<option value="' + escapeHtml(dataset.file) + '" title="' + escapeHtml(dataset.file) + '">' + escapeHtml(dataset.timeframe.label) + " (" + dataset.size_mb + " MB)</option>";
-        });
-        select.innerHTML = '<option value="">Select the candles time frame</option>' + options.join("");
-        datasetsAreLoaded = true;
-    };
-
-    /* The three indicator time frame lists : the time frame of the chosen dataset or a bigger one made of whole candles.
-       The saved time frame of the indicator is selected when it can be used, otherwise the candles' own time frame. */
-    function fillIndicatorTimeframes() {
-        const dataset = datasets.find(function (item) { return item.file === getValue("fDataset"); });
-        const selects = { superTrend: "fStFrame", halfTrend: "fHtFrame", adx: "fAdxFrame" };
-
-        Object.keys(selects).forEach(function (name) {
-            const select = document.getElementById(selects[name]);
-            if (!dataset) {
-                select.innerHTML = '<option value="">Select the candles time frame first</option>';
-                return;
-            };
-
-            const usable = Timeframes.usableOn(allTimeframes, dataset.timeframe.seconds, dataset.timeframe.unit);
-            const savedId = savedValues ? savedValues[name].timeframe : dataset.timeframe.id;
-            const keepSaved = usable.some(function (timeframe) { return timeframe.id === savedId; });
-            Timeframes.fillSelect(select, usable, keepSaved ? savedId : dataset.timeframe.id);
-        });
-    };
-
-    /* The saved strategy values are shown in grey inside the empty fields : an empty field uses them. */
-    async function showSavedValuesInForm() {
-        const response = await window.apiFetch(STRATEGY_VALUES_URL, { quiet: true });
-        if (!response.ok) return;
-
-        const values = response.data.values;
-        savedValues = values;
-        fillIndicatorTimeframes();
-        document.getElementById("fStPeriod").placeholder = values.superTrend.period;
-        document.getElementById("fStMult").placeholder = values.superTrend.multiplier;
-        document.getElementById("fHtAmp").placeholder = values.halfTrend.amplitude;
-        document.getElementById("fAdxPeriod").placeholder = values.adx.period;
-        document.getElementById("fAdxMin").placeholder = values.adx.threshold;
+        strategyPanel = StrategyPanel.create(box, response.data, {});
     };
 
     function setStatus(text, kind) {
@@ -236,16 +189,13 @@
     function openModal() {
         setStatus("", "");
         modal.hidden = false;
-        if (!datasetsAreLoaded) loadDatasets();
-        Timeframes.load().then(function (loaded) { allTimeframes = loaded.timeframes; fillIndicatorTimeframes(); });
-        showSavedValuesInForm();
+        if (!strategyPanel) loadStrategyForm();
     };
 
     function closeModal() {
         modal.hidden = true;
     };
 
-    document.getElementById("fDataset").addEventListener("change", fillIndicatorTimeframes);
     document.getElementById("btNewButton").addEventListener("click", openModal);
     document.getElementById("btCloseButton").addEventListener("click", closeModal);
     document.getElementById("btCancelButton").addEventListener("click", closeModal);
@@ -270,12 +220,9 @@
     function readForm() {
         return {
             name: getValue("fName").trim(),
-            dataset: getValue("fDataset"),
             from: getValue("fFrom"),
             to: getValue("fTo"),
-            superTrend: { period: getValue("fStPeriod"), multiplier: getValue("fStMult"), timeframe: getValue("fStFrame") },
-            halfTrend: { amplitude: getValue("fHtAmp"), timeframe: getValue("fHtFrame") },
-            adx: { period: getValue("fAdxPeriod"), threshold: getValue("fAdxMin"), timeframe: getValue("fAdxFrame") },
+            strategy: strategyPanel.read(),
             trade: {
                 initialBalance: getValue("fBalance"),
                 lots: getValue("fLots"),
@@ -290,7 +237,7 @@
 
     form.addEventListener("submit", async function (event) {
         event.preventDefault();
-        if (!formIsValid()) return;
+        if (!strategyPanel || !formIsValid()) return;
 
         runButton.disabled = true;
         runButton.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>Running...';

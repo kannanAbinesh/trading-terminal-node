@@ -1,59 +1,71 @@
 /* Helpers. */
 const live = require('../helpers/liveStore');
-const { readStrategyValues, mergeStrategyValues } = require('../helpers/strategyValues');
-const { runIndicator, adaptToBase } = require('../helpers/strategy');
-const { parseTimeframe, timeframeFromSeconds, gapOfCandles } = require('../helpers/timeframes');
-const { round } = require('../helpers/csv');
-
-/* [{ time, value, trend }] for the chart : one point per live candle, from the first candle where the indicator has a value. */
-const toChartPoints = (candles, run) => {
-    const points = [];
-    for (let index = run.firstValidIndex; index < candles.length; index++) {
-        points.push({ time: candles[index].time, value: round(run.result.line[index], 3), trend: run.result.trend[index] });
-    };
-    return points;
-};
+const INDICATORS = require('../indicators');
+const { readStrategy, cleanStrategy } = require('../strategy/config');
+const { neededTimeframes, runIndicators, evaluate, chartLines } = require('../strategy/engine');
+const { findTimeframe } = require('../strategy/timeframes');
 
 module.exports = {
-    /* GET /api/v1/trading/liveIndicators : the SuperTrend and HalfTrend lines of the live candles, for the Live Trade chart.
-       Optional query (from the Trade Panel) : superTrendPeriod, superTrendMultiplier, superTrendTimeframe, halfTrendAmplitude, halfTrendTimeframe.
-       A value that is not sent (or is empty) uses the saved strategy value.
-       Each line runs on its own time frame (for example SuperTrend on 1 hour, drawn over the 15 minute candles). */
+    /* POST /api/v1/trading/liveIndicators { strategy?, show: ["superTrend"] }
+       The current value of EVERY indicator for the settings in the panel (saved or not), the combined signal,
+       and the chart lines of the indicators in `show`. Nothing is saved. */
     liveIndicators: async (req, res) => {
         try {
 
+            let strategy;
+            try { strategy = req.body?.strategy ? cleanStrategy(req.body.strategy, await readStrategy('live')) : await readStrategy('live'); }
+            catch (error) { return res.status(400).json({ status: 400, message: error.message }); }
+
+            live.requestTimeframes(neededTimeframes(strategy, { all: true }));
+
             const store = live.getActiveStore();
-            if (!store) return res.status(200).json({ status: 200, waiting: true });
+            const series = live.closedSeries();
+            const tradeCandles = series[strategy.tradeTimeframe];
+            if (!store || !tradeCandles || !tradeCandles.length) return res.status(200).json({ status: 200, waiting: true });
 
-            /* Values : what the Trade Panel sent, then the saved strategy values for everything else. */
-            const typedValues = {
-                superTrend: { period: req.query.superTrendPeriod, multiplier: req.query.superTrendMultiplier, timeframe: req.query.superTrendTimeframe },
-                halfTrend: { amplitude: req.query.halfTrendAmplitude, timeframe: req.query.halfTrendTimeframe }
+            /* The signal : read on the last closed candle of the trade time frame, exactly like generateSignal. */
+            const lastBar = tradeCandles[tradeCandles.length - 1];
+            const results = runIndicators(strategy, series, [lastBar.time]);
+            const evaluation = evaluate(strategy, results, 0);
+
+            const indicators = {};
+            INDICATORS.forEach((indicator) => {
+                const result = results[indicator.id];
+                const settings = strategy.indicators[indicator.id];
+                if (!result.ready[0]) {
+                    indicators[indicator.id] = { ready: false, text: result.hasData ? 'Not enough candles' : `Waiting for ${findTimeframe(settings.timeframe).label} candles` };
+                    return;
+                };
+                const lines = Object.fromEntries(Object.entries(result.lines));
+                indicators[indicator.id] = { ready: true, signal: result.signal[0], text: indicator.describe(lines, 0, settings) };
+            });
+
+            /* Chart lines on the candles of the chart. The chart uses UTC, the indicator candles use server time. */
+            const show = Array.isArray(req.body?.show) ? req.body.show : [];
+            const offset = live.getUtcOffset();
+            const times = store.candles.map((candle) => candle.time);
+            const chartFrame = findTimeframe(store.timeframe);
+            let lines = [];
+            if (chartFrame && show.length) {
+                const chartStrategy = { ...strategy, tradeTimeframe: chartFrame.id };
+                const chartResults = runIndicators(chartStrategy, series, times.map((time) => time + offset));
+                lines = chartLines(chartStrategy, chartResults, (indicator) => show.includes(indicator.id) && indicator.lines[0].pane === 'price');
             };
-            let values;
-            try { values = mergeStrategyValues(typedValues, await readStrategyValues()); } catch (error) { return res.status(400).json({ status: 400, message: error.message }); }
-
-            const candles = store.candles;
-            const baseTimeframe = parseTimeframe(store.timeframe) || timeframeFromSeconds(gapOfCandles(candles));
-            const adapted = adaptToBase(values, baseTimeframe);
-
-            /* Only the two trend lines are drawn (ADX is not needed here). */
-            let superTrendRun;
-            let halfTrendRun;
-            try {
-                superTrendRun = runIndicator('superTrend', candles, adapted.values.superTrend, baseTimeframe);
-                halfTrendRun = runIndicator('halfTrend', candles, adapted.values.halfTrend, baseTimeframe);
-            } catch (error) { return res.status(200).json({ status: 200, waiting: true, message: error.message }); }
 
             return res.status(200).json({
                 status: 200,
-                baseTimeframe,
-                values: { superTrend: adapted.values.superTrend, halfTrend: adapted.values.halfTrend },
-                warnings: adapted.warnings,
-                superTrend: toChartPoints(candles, superTrendRun),
-                halfTrend: toChartPoints(candles, halfTrendRun)
+                indicators,
+                signal: {
+                    active: evaluation.active,
+                    ready: evaluation.ready,
+                    direction: evaluation.direction,
+                    filtersOk: evaluation.filtersOk,
+                    timeframe: findTimeframe(strategy.tradeTimeframe).label
+                },
+                times,
+                lines
             });
 
-        } catch (error) { return res.status(400).json({ status: 400, message: `Something went wrong in calculating the live indicators : ${error.message}` }) };
+        } catch (error) { return res.status(400).json({ status: 400, message: `Something went wrong in calculating the indicators : ${error.message}` }) };
     }
 };

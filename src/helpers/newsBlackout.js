@@ -1,6 +1,6 @@
 /* News rule : no trading around a scheduled news event.
 
-   From `newsMinutesBefore` minutes before the event until `newsMinutesAfter` minutes after it (Site Settings page, 15 + 15 = a 30 minute window)
+   From `newsMinutesBefore` minutes before the event until `newsMinutesAfter` minutes after it (Live Trade > Trade Panel, 15 + 15 = a 30 minute window)
      - the signal API answers FLAT, so the EA closes every open trade (profit or loss, it does not matter) and opens nothing,
      - the EA also asks /newsStatus every few seconds, so a trade is closed when the window starts, not on the next candle.
    If another event starts before the window ends, the window is extended until the "after" minutes of the last one.
@@ -11,7 +11,7 @@ const fs = require('fs').promises;
 const path = require('path');
 
 const { WEEKLY_NEWS } = require('./paths');
-const { readSiteSettings } = require('./siteSettings');
+const { readBotState } = require('./botState');
 const { newsCurrencies } = require('../../config');
 
 const SECONDS_IN_A_DAY = 86400;
@@ -67,8 +67,8 @@ const describeEvent = (event) => ({
    `startsAt` / `endsAt` are UTC seconds of the window, `event` is the event that started it. */
 const getNewsStatus = async (nowSeconds = Math.floor(Date.now() / 1000)) => {
 
-    /* The minutes are the ones saved in the Site Settings page. */
-    const { newsMinutesBefore, newsMinutesAfter } = await readSiteSettings();
+    /* The minutes are the ones saved in the Trade Panel. */
+    const { newsMinutesBefore, newsMinutesAfter } = await readBotState();
     const BEFORE_SECONDS = newsMinutesBefore * 60;
     const AFTER_SECONDS = newsMinutesAfter * 60;
 

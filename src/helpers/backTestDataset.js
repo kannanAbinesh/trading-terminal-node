@@ -61,18 +61,21 @@ const findColumns = (headerNames) => {
     const date = find(['date']);
     const time = find(['time']);
 
-    if (dateTime >= 0) return { time: dateTime, open, high, low, close };
-    if (date >= 0 && time >= 0) return { date, time, open, high, low, close };   /* MT5 export : separate date and time columns. */
-    if (time >= 0) return { time, open, high, low, close };
-    if (date >= 0) return { time: date, open, high, low, close };
-    return { time: 0, open, high, low, close };
+    const volume = [find(['volume']), find(['tickvol']), find(['vol'])].find((index) => index >= 0);
+    const prices = { open, high, low, close, volume };
+
+    if (dateTime >= 0) return { time: dateTime, ...prices };
+    if (date >= 0 && time >= 0) return { date, time, ...prices };   /* MT5 export : separate date and time columns. */
+    if (time >= 0) return { time, ...prices };
+    if (date >= 0) return { time: date, ...prices };
+    return { time: 0, ...prices };
 };
 
 const toNumber = (cell) => Number(String(cell).replace(/"/g, ''));
 
 /* options : { fromSeconds, toSeconds, warmupCandles, maxCandles }
    Returns { candles, startIndex, truncated }
-     candles    : [{ time, open, high, low, close }] oldest first (the warm-up candles + the range)
+     candles    : [{ time, open, high, low, close, volume }] oldest first (the warm-up candles + the range)
      startIndex : index of the first candle inside the range (the ones before it are only for the indicators to settle)
      truncated  : true when the range had more than maxCandles (the newest maxCandles are kept) */
 const readDataset = async (fileName, { fromSeconds = null, toSeconds = null, warmupCandles = 0, maxCandles = Infinity } = {}) => {
@@ -101,7 +104,7 @@ const readDataset = async (fileName, { fromSeconds = null, toSeconds = null, war
                     columns = findColumns(headerNames);
                     continue;
                 };
-                columns = { time: 0, open: 1, high: 2, low: 3, close: 4 };
+                columns = { time: 0, open: 1, high: 2, low: 3, close: 4, volume: 5 };
             };
 
             const timeText = columns.date !== undefined ? `${cells[columns.date]} ${cells[columns.time]}` : cells[columns.time];
@@ -113,6 +116,7 @@ const readDataset = async (fileName, { fromSeconds = null, toSeconds = null, war
                 close: toNumber(cells[columns.close])
             };
             if (!Object.values(candle).every(Number.isFinite)) continue;
+            candle.volume = toNumber(cells[columns.volume]) || 0;
 
             if (candle.time <= previousTime) isSorted = false;
             previousTime = candle.time;

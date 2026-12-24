@@ -6,7 +6,7 @@
 
    TRADING ON/OFF  While OFF no new trade is opened. An open trade is not touched.
 
-   Server routes : GET me, GET botControl, POST closeTrade, POST startTrading, POST stopTrading. */
+   Server routes : GET me, GET botControl, POST botSettings, POST closeTrade, POST startTrading, POST stopTrading. */
 (function () {
 
     /* Variables. */
@@ -15,12 +15,17 @@
     const CLOSE_TRADE_URL = "/api/v1/trading/closeTrade";
     const START_TRADING_URL = "/api/v1/trading/startTrading";
     const STOP_TRADING_URL = "/api/v1/trading/stopTrading";
+    const BOT_SETTINGS_URL = "/api/v1/trading/botSettings";
     const REFRESH_MS = 5000;
 
     const controlsBox = document.getElementById("tradeControls");
     const closeButton = document.getElementById("closeTradeButton");
     const switchButton = document.getElementById("tradingSwitchButton");
 
+    const newsBefore = document.getElementById("newsBefore");
+    const newsAfter = document.getElementById("newsAfter");
+
+    let newsIsFilled = false;
     let tradingEnabled = true;
     let waitingForNewTrend = false;
 
@@ -47,6 +52,13 @@
         waitingForNewTrend = answer.data.closedDirection !== 0;
         drawSwitch();
         drawCloseButton();
+
+        /* The news minutes are filled once, so a refresh never overwrites what is being typed. */
+        if (!newsIsFilled) {
+            newsBefore.value = answer.data.newsMinutesBefore;
+            newsAfter.value = answer.data.newsMinutesAfter;
+            newsIsFilled = true;
+        };
     };
 
     /* ---------- Buttons ---------- */
@@ -64,6 +76,14 @@
         const answer = await window.apiFetch(CLOSE_TRADE_URL, { method: "POST" });
         closeButton.disabled = false;
         if (answer.ok) refreshState();
+    });
+
+    document.getElementById("newsSaveButton").addEventListener("click", function () {
+        window.apiFetch(BOT_SETTINGS_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ newsMinutesBefore: newsBefore.value, newsMinutesAfter: newsAfter.value })
+        });
     });
 
     /* ---------- Start : show the controls to the developer only ---------- */

@@ -1,0 +1,84 @@
+{
+  "tradeTimeframe": "15m",
+  "indicators": {
+    "superTrend": {
+      "enabled": true,
+      "timeframe": "1h",
+      "period": 10,
+      "multiplier": 3,
+      "title": "SuperTrend",
+      "timeframeLabel": "1 hour",
+      "valuesText": "10 / 3"
+    },
+    "halfTrend": {
+      "enabled": true,
+      "timeframe": "15m",
+      "amplitude": 2,
+      "title": "HalfTrend",
+      "timeframeLabel": "15 minutes",
+      "valuesText": "2"
+    },
+    "adx": {
+      "enabled": false,
+      "timeframe": "15m",
+      "period": 14,
+      "threshold": 25,
+      "title": "ADX",
+      "timeframeLabel": "15 minutes",
+      "valuesText": "14 / 25"
+    },
+    "di": {
+      "enabled": true,
+      "timeframe": "5m",
+      "period": 14,
+      "title": "+DI / -DI",
+      "timeframeLabel": "5 minutes",
+      "valuesText": "14"
+    },
+    "parabolicSar": {
+      "enabled": false,
+      "timeframe": "15m",
+      "start": 0.02,
+      "increment": 0.02,
+      "maximum": 0.2,
+      "title": "Parabolic SAR",
+      "timeframeLabel": "15 minutes",
+      "valuesText": "0.02 / 0.02 / 0.2"
+    },
+    "macd": {
+      "enabled": false,
+      "timeframe": "15m",
+      "fast": 12,
+      "slow": 26,
+      "smoothing": 9,
+      "title": "MACD",
+      "timeframeLabel": "15 minutes",
+      "valuesText": "12 / 26 / 9"
+    },
+    "ema": {
+      "enabled": false,
+      "timeframe": "15m",
+      "fast": 9,
+      "slow": 21,
+      "title": "EMA",
+      "timeframeLabel": "15 minutes",
+      "valuesText": "9 / 21"
+    },
+    "sma": {
+      "enabled": false,
+      "timeframe": "15m",
+      "fast": 20,
+      "slow": 50,
+      "title": "SMA",
+      "timeframeLabel": "15 minutes",
+      "valuesText": "20 / 50"
+    },
+    "vwap": {
+      "enabled": false,
+      "timeframe": "15m",
+      "title": "VWAP",
+      "timeframeLabel": "15 minutes",
+      "valuesText": ""
+    }
+  }
+}

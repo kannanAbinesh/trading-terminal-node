@@ -1,4 +1,4 @@
-/* For the developer-only actions (Site Settings, Close trade, Trading ON / OFF) : only the developer login may use them.
+/* For the developer-only actions (Close trade, Trading ON / OFF, news minutes) : only the developer login may use them.
    The server checks it, so a normal user cannot do it even by calling the API by hand. */
 module.exports = {
     requireDeveloper: (req, res, next) => {
